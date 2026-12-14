@@ -2,6 +2,7 @@
 //   node dist/seed-cli.js            -> tạo seed
 //   node dist/seed-cli.js --probe    -> chỉ thăm dò, lưu HTML thô vào probe/ để kiểm tra bộ bóc tách
 //   node dist/seed-cli.js --update   -> chạy tăng dần trên seed hiện có (kiểm tra chống trùng)
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Db } from './main/db';
@@ -132,8 +133,17 @@ async function main() {
   const langDir = findOcrLangDir([process.env.OCR_LANG_DIR || '', path.join(__dirname, '..', 'resources', 'ocr')]);
   if (!langDir) log('OCR: không có resources/ocr/vie.traineddata, PDF ảnh quét sẽ để trống và đánh dấu');
   const ocrEngine = langDir ? createOcr({ langDir, log, maxPages: Number(process.env.OCR_MAX_PAGES || 400) }) : null;
+  // Lưu kết quả OCR theo mã băm của tệp PDF để lần chạy lại (ví dụ máy mất kết nối giữa chừng) không phải nhận dạng lại.
+  const ocrCacheDir = process.env.OCR_TEXT_CACHE || '';
+  const ocrFn = ocrEngine && (async (bytes: Uint8Array, label?: string) => {
+    const f = ocrCacheDir && path.join(ocrCacheDir, crypto.createHash('sha256').update(bytes).digest('hex') + '.txt');
+    if (f && fs.existsSync(f)) { log(`OCR ${label}: dùng kết quả đã nhận dạng trước`); return fs.readFileSync(f, 'utf8'); }
+    const t = await ocrEngine.ocr(bytes, label);
+    if (f && t) { fs.mkdirSync(ocrCacheDir, { recursive: true }); fs.writeFileSync(f, t, 'utf8'); }
+    return t;
+  });
   const sum = await runIngest(db, {
-    ocr: ocrEngine?.ocr,
+    ocr: ocrFn || undefined,
     trigger: probe ? 'tham_do' : update ? 'kiem_tra_tang_dan' : 'tao_seed',
     maxCases: probe ? 3 : Number(process.env.SEED_MAX_CASES || 45),
     maxListPages: probe ? 2 : Number(process.env.SEED_MAX_LIST_PAGES || 6),

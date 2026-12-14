@@ -26,6 +26,9 @@ export function createOcr(opts: { langDir: string; log?: (m: string) => void; ma
     await worker.setParameters({ preserve_interword_spaces: '1' });
     return worker;
   }
+  const RECYCLE_PAGES = 120;
+  let pagesSinceStart = 0;
+  async function recycle() { pagesSinceStart = 0; if (worker) { const w = worker; worker = null; await w.terminate().catch(() => undefined); } }
   return {
     async ocr(bytes, label = '') {
       const { createIsomorphicCanvasFactory, getDocumentProxy, renderPageAsImage } = await import('unpdf');
@@ -36,21 +39,27 @@ export function createOcr(opts: { langDir: string; log?: (m: string) => void; ma
       const pdf = await getDocumentProxy(new Uint8Array(bytes), { CanvasFactory } as any);
       const n = Math.min(pdf.numPages, maxPages);
       if (pdf.numPages > maxPages) opts.log?.(`OCR ${label}: chỉ nhận dạng ${maxPages}/${pdf.numPages} trang`);
-      const w = await getWorker();
       const pages: string[] = [];
       const t0 = Date.now();
-      for (let i = 1; i <= n; i++) {
-        try {
-          const png = await renderPageAsImage(pdf, i, { canvasImport, scale: opts.scale ?? 2.5 });
-          const { data } = await w.recognize(Buffer.from(png));
-          pages.push(String(data.text || ''));
-        } catch (e: any) { opts.log?.(`OCR ${label}: lỗi trang ${i}: ${e?.message || e}`); pages.push(''); }
-        if (i % 20 === 0) opts.log?.(`OCR ${label}: ${i}/${n} trang`);
-        await new Promise<void>((r) => setImmediate(r));
+      try {
+        for (let i = 1; i <= n; i++) {
+          try {
+            const png = await renderPageAsImage(pdf, i, { canvasImport, scale: opts.scale ?? 2.5 });
+            const { data } = await (await getWorker()).recognize(Buffer.from(png));
+            pages.push(String(data.text || ''));
+            (await pdf.getPage(i)).cleanup();
+          } catch (e: any) { opts.log?.(`OCR ${label}: lỗi trang ${i}: ${e?.message || e}`); pages.push(''); }
+          // Bộ nhận dạng tăng bộ nhớ theo thời gian: khởi tạo lại định kỳ để máy không bị nghẽn khi thu thập dài.
+          if (++pagesSinceStart >= RECYCLE_PAGES) await recycle();
+          if (i % 20 === 0) opts.log?.(`OCR ${label}: ${i}/${n} trang (bộ nhớ ${Math.round(process.memoryUsage().rss / 1048576)} MB)`);
+          await new Promise<void>((r) => setImmediate(r));
+        }
+      } finally {
+        await pdf.destroy().catch(() => undefined);
       }
       opts.log?.(`OCR ${label}: xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây`);
       return joinWrapped(pages.join('\n').normalize('NFC'));
     },
-    async close() { if (worker) { await worker.terminate(); worker = null; } },
+    async close() { await recycle(); },
   };
 }

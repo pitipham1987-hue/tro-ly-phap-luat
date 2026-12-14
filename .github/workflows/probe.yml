@@ -39,6 +39,7 @@ jobs:
     env:
       SEED_LOG: ${{ github.workspace }}\seed-log.txt
       OCR_DATA_CACHE: ${{ github.workspace }}\..\..\tlpl-ocr-cache
+      OCR_TEXT_CACHE: ${{ github.workspace }}\..\..\tlpl-ocr-cache\text
       DIAG_EXTRA: ${{ inputs.extra }}
       DIAG_GREP: ${{ inputs.grep }}
       DIAG_FOLLOW: ${{ inputs.follow }}
