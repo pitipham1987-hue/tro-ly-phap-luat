@@ -43,7 +43,19 @@ async function checkLinks() {
   if (out.some((x) => !x.ok)) process.exitCode = 3;
 }
 
+/** Chẩn đoán kết nối: tải robots.txt và trang chủ từng nguồn (1 lần, giãn cách 2 giây), in mã lỗi chi tiết. */
+async function diag() {
+  const f = new PoliteFetcher({ log: (m) => console.log(m) });
+  for (const base of ['https://anle.toaan.gov.vn', 'https://congbobanan.toaan.gov.vn', 'https://vbpl.vn', 'https://vanban.chinhphu.vn']) {
+    for (const u of [base + '/robots.txt', base + '/']) {
+      try { const r = await (f as any).raw(u); console.log('DIAG', u, r.status, r.contentType, r.text.length, JSON.stringify(r.text.slice(0, 300))); }
+      catch (e: any) { console.log('DIAG', u, 'LOI', e?.message); }
+    }
+  }
+}
+
 async function main() {
+  if (args.includes('--diag')) return diag();
   if (args.includes('--check-links')) return checkLinks();
   fs.mkdirSync(outDir, { recursive: true });
   if (probe) fs.mkdirSync(probeDir, { recursive: true });

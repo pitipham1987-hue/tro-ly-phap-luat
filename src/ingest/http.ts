@@ -49,7 +49,8 @@ export class PoliteFetcher {
       if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ECONNRESET|UND_ERR_CONNECT_TIMEOUT/.test(code) || e?.name === 'AbortError') {
         throw new OfflineError(`Không kết nối được ${host} (${code || e?.name || 'timeout'})`);
       }
-      throw e;
+      const why = [e?.message, e?.cause?.code, e?.cause?.message].filter(Boolean).join(' | ');
+      throw new Error(`Tải ${url} thất bại: ${why}`);
     } finally {
       clearTimeout(timer);
     }
