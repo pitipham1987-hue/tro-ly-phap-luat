@@ -9,6 +9,7 @@ import { runIngest } from './ingest/runner';
 import { dashboard } from './main/queries';
 import { PoliteFetcher } from './ingest/http';
 import { htmlToText, stripDiacritics } from './shared/text';
+import { pdfToText } from './ingest/pdf';
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -44,20 +45,36 @@ async function checkLinks() {
   if (out.some((x) => !x.ok)) process.exitCode = 3;
 }
 
-/** Chẩn đoán kết nối: tải robots.txt và trang chủ từng nguồn (1 lần, giãn cách 2 giây), in mã lỗi chi tiết. */
+/** Chẩn đoán: tải các URL trong DIAG_EXTRA (tôn trọng robots.txt, giãn cách 2 giây), in tiêu đề, liên kết, khung nhúng và chữ.
+ *  Với sitemap .xml: in các <loc> khớp DIAG_GREP và tải thử 2 trang đầu. Với PDF: bóc chữ. */
 async function diag() {
   const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
-  for (const base of ['https://anle.toaan.gov.vn', 'https://congbobanan.toaan.gov.vn', 'https://vbpl.vn', 'https://vanban.chinhphu.vn']) {
-    for (const u of [base + '/robots.txt', base + '/', ...(process.env.DIAG_EXTRA || '').split(' ').filter((x) => x.startsWith(base))]) {
-      try {
-        const r = await (f as any).raw(u); console.log('DIAG', u, r.status, r.contentType, r.text.length, JSON.stringify(r.text.slice(0, 300)));
-        if (u.endsWith('/')) {
-          const hrefs = [...new Set([...String(r.text).matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)].map((m) => m[1]).filter((h) => !/\.(css|js|png|jpg|svg|ico|woff2?)(\?|$)/i.test(h)))];
-          console.log('HREFS', u, hrefs.length, JSON.stringify(hrefs.slice(0, 80)));
-        }
+  const queue = (process.env.DIAG_EXTRA || '').split(/\s+/).filter(Boolean);
+  const grep = process.env.DIAG_GREP ? new RegExp(process.env.DIAG_GREP, 'i') : null;
+  const max = Number(process.env.DIAG_CHARS || 4000);
+  while (queue.length) {
+    const u = queue.shift()!;
+    try {
+      const r = await f.get(u);
+      console.log('DIAG', u, r.status, r.contentType, r.bytes ? r.bytes.length + 'B' : r.text.length, '->', r.url);
+      if (r.bytes) { const t = await pdfToText(r.bytes); console.log('PDFTEXT', t.length, JSON.stringify(t.slice(0, max))); continue; }
+      if (/\.xml(\?|$)/.test(u)) {
+        const locs = [...r.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+        const hit = grep ? locs.filter((l) => grep.test(l)) : locs.slice(0, 20);
+        console.log('LOCS', locs.length, hit.length, JSON.stringify(hit.slice(0, 40)));
+        queue.push(...hit.slice(0, 2)); continue;
       }
-      catch (e: any) { console.log('DIAG', u, 'LOI', e?.message); }
-    }
+      const title = r.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() || '';
+      const hrefs = [...new Set([...r.text.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)].map((m) => m[1]).filter((h) => !/\.(css|js|png|jpg|svg|ico|woff2?)(\?|$)/i.test(h)))];
+      const embeds = [...r.text.matchAll(/<(?:iframe|embed|object)\b[^>]*>/gi)].map((m) => m[0]);
+      console.log('TITLE', JSON.stringify(htmlToText(title)));
+      console.log('HREFS', hrefs.length, JSON.stringify(hrefs.slice(0, 120)));
+      console.log('EMBED', JSON.stringify(embeds));
+      const txt = htmlToText(r.text);
+      console.log('TEXT', txt.length, JSON.stringify(txt.slice(0, max)));
+      const dieu = txt.search(/\n\s*Điều\s+1\s*\./u);
+      if (dieu > 0) console.log('DIEU1', JSON.stringify(txt.slice(dieu, dieu + 1500)));
+    } catch (e: any) { console.log('DIAG', u, 'LOI', e?.constructor?.name, e?.message); }
   }
 }
 

@@ -10,7 +10,8 @@ export class BlockedError extends Error { constructor(m: string) { super(m); thi
 
 const CAPTCHA_HINTS = /captcha|recaptcha|hcaptcha|cf-challenge|verify you are human|xác minh bạn không phải|you have been blocked|access denied/i;
 
-export interface FetchResult { url: string; status: number; text: string; contentType: string }
+export interface FetchResult { url: string; status: number; text: string; contentType: string; bytes?: Uint8Array }
+const BINARY_CT = /application\/(?:pdf|octet-stream|msword|vnd\.|zip)/i;
 
 export class PoliteFetcher {
   private last = new Map<string, number>();
@@ -37,13 +38,16 @@ export class PoliteFetcher {
     const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs ?? 90000);
     try {
       const res = await (this.opts.fetchImpl || fetch)(url, {
-        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'vi-VN,vi;q=0.9', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5' },
+        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'vi-VN,vi;q=0.9', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5' },
         redirect: 'follow',
         signal: ctrl.signal,
       });
-      const text = await res.text();
+      const bytes = new Uint8Array(await res.arrayBuffer());
       this.last.set(host, this.now()); // tính giãn cách từ lúc nhận xong phản hồi
-      return { url: res.url || url, status: res.status, text, contentType: res.headers.get('content-type') || '' };
+      const contentType = res.headers.get('content-type') || '';
+      const binary = BINARY_CT.test(contentType) || (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46);
+      const text = binary ? '' : new TextDecoder('utf-8').decode(bytes);
+      return { url: res.url || url, status: res.status, text, contentType, bytes: binary ? bytes : undefined };
     } catch (e: any) {
       const code = e?.cause?.code || e?.code || '';
       if (e?.name === 'AbortError' || /aborted/i.test(String(e?.message))) throw new Error(`Quá thời gian chờ ${url}`);
