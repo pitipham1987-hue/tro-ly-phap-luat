@@ -52,17 +52,21 @@ async function diag() {
   const queue = (process.env.DIAG_EXTRA || '').split(/\s+/).filter(Boolean);
   const grep = process.env.DIAG_GREP ? new RegExp(process.env.DIAG_GREP, 'i') : null;
   const max = Number(process.env.DIAG_CHARS || 4000);
+  const follow = process.env.DIAG_FOLLOW ? new RegExp(process.env.DIAG_FOLLOW, 'i') : null;
+  const seen = new Set<string>(); let sample = false;
   while (queue.length) {
-    const u = queue.shift()!;
+    const u = queue.shift()!; seen.add(u);
     try {
       const r = await f.get(u);
       console.log('DIAG', u, r.status, r.contentType, r.bytes ? r.bytes.length + 'B' : r.text.length, '->', r.url);
       if (r.bytes) { const t = await pdfToText(r.bytes); console.log('PDFTEXT', t.length, JSON.stringify(t.slice(0, max))); continue; }
       if (/\.xml(\?|$)/.test(u)) {
-        const locs = [...r.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-        const hit = grep ? locs.filter((l) => grep.test(l)) : locs.slice(0, 20);
-        console.log('LOCS', locs.length, hit.length, JSON.stringify(hit.slice(0, 40)));
-        queue.push(...hit.slice(0, 2)); continue;
+        const locs = [...r.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+        if (/<sitemapindex/i.test(r.text)) { console.log('SITEMAPINDEX', JSON.stringify(locs)); queue.push(...locs.filter((l) => !seen.has(l))); continue; }
+        const hit = grep ? locs.filter((l) => grep.test(l)) : [];
+        console.log('LOCS', u, locs.length, hit.length, JSON.stringify(hit.slice(0, 40)), 'MAU', JSON.stringify(locs.slice(0, 3)));
+        for (const h of [...hit.slice(0, 2), ...(sample ? [] : locs.slice(0, 1))]) if (!seen.has(h)) { seen.add(h); queue.push(h); }
+        sample = true; continue;
       }
       const title = r.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim() || '';
       const hrefs = [...new Set([...r.text.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)].map((m) => m[1]).filter((h) => !/\.(css|js|png|jpg|svg|ico|woff2?)(\?|$)/i.test(h)))];
@@ -70,6 +74,7 @@ async function diag() {
       console.log('TITLE', JSON.stringify(htmlToText(title)));
       console.log('HREFS', hrefs.length, JSON.stringify(hrefs.slice(0, 120)));
       console.log('EMBED', JSON.stringify(embeds));
+      if (follow) for (const h of hrefs.filter((x) => follow.test(x)).slice(0, 3)) { const a = new URL(h.replace(/&amp;/g, '&'), r.url).toString(); if (!seen.has(a)) { seen.add(a); queue.push(a); } }
       const txt = htmlToText(r.text);
       console.log('TEXT', txt.length, JSON.stringify(txt.slice(0, max)));
       const dieu = txt.search(/\n\s*Điều\s+1\s*\./u);

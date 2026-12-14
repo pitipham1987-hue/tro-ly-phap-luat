@@ -12,7 +12,9 @@ export function parseListing(html: string) {
     const ls = [...tr.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']*docid=(\d+)[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)];
     if (!ls.length) continue;
     const d = tr.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
-    const so = normSoHieu(htmlToText(ls[0][3]));
+    // Ô số hiệu có khi dính liền ngày ban hành ("64/2026/L-CTN03/12/2026"): tách phần số hiệu.
+    const raw = htmlToText(ls[0][3]).replace(/\s+/g, ' ').trim();
+    const so = normSoHieu(raw.match(/^(\d+\/\d{4}\/[A-ZĐa-zđ0-9-]+?)(?=\s*\d{1,2}\/\d{1,2}\/\d{4}|\s|$)/u)?.[1] || raw);
     const ty = htmlToText(ls.length > 1 ? ls[ls.length - 1][3] : '');
     if (!so || !/\d/.test(so)) continue;
     rows.push({ docid: ls[0][2], so_hieu: so, ngay: d ? `${d[3]}-${d[2]}-${d[1]}` : '', trich_yeu: ty, url: `${VBCP_BASE}/?pageid=27160&docid=${ls[0][2]}` });

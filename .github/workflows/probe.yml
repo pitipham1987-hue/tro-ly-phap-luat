@@ -11,6 +11,10 @@ on:
         description: 'Biểu thức lọc <loc> trong sitemap'
         required: false
         default: ''
+      follow:
+        description: 'Biểu thức chọn liên kết để tải tiếp khi chẩn đoán'
+        required: false
+        default: ''
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -24,6 +28,7 @@ jobs:
       SEED_LOG: ${{ github.workspace }}\seed-log.txt
       DIAG_EXTRA: ${{ inputs.extra }}
       DIAG_GREP: ${{ inputs.grep }}
+      DIAG_FOLLOW: ${{ inputs.follow }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
