@@ -44,6 +44,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Chẩn đoán kết nối
+        if: ${{ inputs.extra != '' }}
         run: |
           npx electron dist/seed-electron.js --diag
           Get-Content $env:SEED_LOG -Encoding UTF8
