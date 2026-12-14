@@ -28,7 +28,13 @@ export function parseBanAn(html: string, url: string, fullText = '') {
   const full = fullText.replace(/\r/g, '');
   const soM = text.match(/(?:Bản án|Quyết định)\s*(?:số)?\s*[:：]?\s*(\d{1,5}\s*\/\s*\d{4}\s*\/\s*[A-ZĐ]{1,6}(?:\s*-\s*[A-ZĐ]{1,4})?)/u);
   const isQuyetDinh = soM ? /^Quyết định/i.test(soM[0]) : false;
-  const so_hieu = soM ? `${isQuyetDinh ? 'Quyết định' : 'Bản án'} số ${soM[1].replace(/\s+/g, '')}` : '';
+  let so_hieu = soM ? `${isQuyetDinh ? 'Quyết định' : 'Bản án'} số ${soM[1].replace(/\s+/g, '')}` : '';
+  // Bản công bố kiểu mới chỉ ghi số thứ tự và ngày (vd "Bản án số: 289 ngày 27/10/2026"); giữ nguyên như bản công bố, kèm tên tòa để không trùng giữa các tòa.
+  const soMoi = soM ? null : text.match(/(Bản án|Quyết định)\s*(?:số)?\s*[:：]\s*(\d{1,6})\s+ngày\s+(\d{1,2}\/\d{1,2}\/\d{4})/u);
+  if (soMoi) {
+    const toaCb = labelValue(text, ['Tòa án xét xử', 'Toà án xét xử']);
+    if (toaCb) so_hieu = `${soMoi[1]} số ${soMoi[2]} ngày ${soMoi[3]} của ${toaCb}`;
+  }
   const ten = labelValue(text, ['Tên bản án', 'Tên quyết định']) || (text.match(/\n\s*(Về\s+[^\n]{3,200}|[^\n]{0,80}tranh chấp[^\n]{3,160})/u)?.[1] || '');
   const loai = labelValue(text, ['Loại vụ/việc', 'Loại vụ việc', 'Loại án']);
   const cap = labelValue(text, ['Cấp xét xử']);

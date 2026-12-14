@@ -69,6 +69,13 @@ export function splitSentences(s: string): string[] {
 export function findLawCitations(s: string): string[] {
   const re = /(?:khoản\s+\d+\s+)?Điều\s+(\d+[a-zđ]?)(?:\s*,\s*\d+[a-zđ]?)*\s+(?:của\s+)?((?:Bộ luật|Luật|Pháp lệnh|Nghị quyết)\s+[^.;,()\n]{2,80}?)(?=[.;,()\n]|$|\s+(?:và|thì|để|đã|được|quy định)(?=\s|$))/giu;
   const out = new Set<string>();
-  for (const m of String(s || '').matchAll(re)) out.add(`Điều ${m[1]} ${m[2].trim().replace(/\s+năm$/u, '')}`);
+  // Tên văn bản kết thúc ở "năm YYYY" hoặc ở số hiệu; phần chữ sau đó là câu văn, không thuộc tên.
+  const src = String(s || '').replace(/[ \t]*\n[ \t]*(?=[a-zà-ỹđA-ZÀ-ỸĐ])/gu, (x, i, all) => (/(Luật|luật|Bộ|Pháp|Nghị|lệnh|quyết)$/u.test(all.slice(Math.max(0, i - 8), i)) ? ' ' : x));
+  for (const m of src.matchAll(re)) {
+    let name = m[2].replace(/\s+/g, ' ').trim();
+    const y = name.match(/^.*?\snăm\s\d{4}/u); if (y) name = y[0];
+    const so = name.match(/^.*?\d{1,4}\/\d{4}\/[A-ZĐ0-9-]+/u); if (so && (!y || so[0].length < name.length)) name = so[0];
+    out.add(`Điều ${m[1]} ${name.replace(/\s+năm$/u, '')}`);
+  }
   return [...out];
 }
