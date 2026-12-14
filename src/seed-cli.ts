@@ -48,6 +48,9 @@ async function checkLinks() {
 
 /** Chẩn đoán: tải các URL trong DIAG_EXTRA (tôn trọng robots.txt, giãn cách 2 giây), in tiêu đề, liên kết, khung nhúng và chữ.
  *  Với sitemap .xml: in các <loc> khớp DIAG_GREP và tải thử 2 trang đầu. Với PDF: bóc chữ. */
+import { attachmentUrls, searchVbcp } from './ingest/adapters/vanbanchinhphu';
+import { splitArticles } from './ingest/adapters/vbpl';
+import { normalize } from './shared/text';
 async function diag() {
   const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
   const queue = (process.env.DIAG_EXTRA || '').split(/\s+/).filter(Boolean);
@@ -55,6 +58,25 @@ async function diag() {
   const max = Number(process.env.DIAG_CHARS || 4000);
   const follow = process.env.DIAG_FOLLOW ? new RegExp(process.env.DIAG_FOLLOW, 'i') : null;
   const seen = new Set<string>(); let sample = false;
+  // Thử ô tìm kiếm của vanban.chinhphu.vn: in kết quả, tệp đính kèm và số điều bóc được.
+  for (const kw of (process.env.DIAG_VBCP || '').split('|').map((x) => x.trim()).filter(Boolean)) {
+    const mini: any = {
+      get: (u: string) => f.get(u), tryGet: async (u: string) => { try { return await f.get(u); } catch (e: any) { console.log('LOI', u, e?.message); return null; } },
+      tryPost: async (u: string, form: Record<string, string>) => { try { return await f.post(u, form); } catch (e: any) { console.log('LOI POST', u, e?.message); return null; } },
+      log: (m: string) => console.log(m),
+    };
+    const rows = await searchVbcp(mini, kw);
+    console.log('VBCP', kw, rows.length, JSON.stringify(rows.slice(0, 12)));
+    const hit = rows.find((r) => normalize(r.trich_yeu).includes(normalize(kw.replace(/\s+\d{4}$/, ''))));
+    if (!hit) continue;
+    const page = await mini.tryGet(hit.url); if (!page) continue;
+    const atts = attachmentUrls(page.text, hit.url);
+    console.log('VBCPATT', hit.url, JSON.stringify(atts), JSON.stringify((page.text.match(/href\s*=\s*["'][^"']*(?:datafiles|\.pdf|\.doc)[^"']*["']/gi) || []).slice(0, 10)));
+    for (const a of atts.filter((x) => /\.pdf$/i.test(x)).slice(0, 1)) {
+      const r = await mini.tryGet(a);
+      if (r?.bytes) { const t = await pdfToText(r.bytes); console.log('VBCPPDF', r.bytes.length, t.length, splitArticles(t).length, JSON.stringify(t.slice(0, 600)), JSON.stringify(splitArticles(t).slice(0, 3).map((x) => x.dieu + '. ' + x.tieu_de))); }
+    }
+  }
   while (queue.length) {
     const u = queue.shift()!; seen.add(u);
     try {
