@@ -34,7 +34,7 @@ export class PoliteFetcher {
     const host = new URL(url).host;
     await this.wait(host);
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs ?? 45000);
+    const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs ?? 90000);
     try {
       const res = await (this.opts.fetchImpl || fetch)(url, {
         headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'vi-VN,vi;q=0.9', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5' },
@@ -46,7 +46,8 @@ export class PoliteFetcher {
       return { url: res.url || url, status: res.status, text, contentType: res.headers.get('content-type') || '' };
     } catch (e: any) {
       const code = e?.cause?.code || e?.code || '';
-      if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|ECONNRESET|UND_ERR_CONNECT_TIMEOUT/.test(code) || e?.name === 'AbortError') {
+      if (e?.name === 'AbortError' || /aborted/i.test(String(e?.message))) throw new Error(`Quá thời gian chờ ${url}`);
+      if (/ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_ADDRESS_UNREACHABLE/.test(code + ' ' + e?.message)) {
         throw new OfflineError(`Không kết nối được ${host} (${code || e?.name || 'timeout'})`);
       }
       const why = [e?.message, e?.cause?.code, e?.cause?.message].filter(Boolean).join(' | ');

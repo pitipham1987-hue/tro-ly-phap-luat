@@ -28,6 +28,8 @@ jobs:
           Remove-Item $env:SEED_LOG -ErrorAction SilentlyContinue
           npx electron dist/seed-electron.js --probe
           Get-Content $env:SEED_LOG -Encoding UTF8
+      - name: Tóm tắt HTML thô
+        run: node scripts/probe-report.mjs probe
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: probe, path: probe/, retention-days: 7 }

@@ -90,7 +90,11 @@ async function main() {
     db.run("UPDATE lan_chay SET trang_thai='seed' WHERE kich_hoat='tao_seed' AND trang_thai='xong'");
     db.flushNow();
     fs.writeFileSync(path.join(outDir, update ? 'update-stats.json' : 'seed-stats.json'), JSON.stringify(stats, null, 2));
-  } else fs.writeFileSync(path.join(probeDir, 'probe-stats.json'), JSON.stringify(stats, null, 2));
+  } else {
+    fs.writeFileSync(path.join(probeDir, 'probe-stats.json'), JSON.stringify(stats, null, 2));
+    for (const r of db.all('SELECT so_hieu, loai_ban_ghi, loai_an, nhom, cap_xet_xu, toa_an, ngay, ket_qua_nhom, truong_thieu, dieu_luat_trich, nguon_url, length(nhan_dinh) ln, length(noi_dung_an_le) lnd FROM vu_an')) console.log('REC', JSON.stringify(r));
+    for (const r of db.all('SELECT so_hieu, ten, loai, ngay_ban_hanh, tinh_trang_hieu_luc, truong_thieu, nguon_url FROM van_ban LIMIT 5')) console.log('VB', JSON.stringify(r));
+  }
   console.log(JSON.stringify(stats, null, 2));
   db.close();
   if (!probe && !update && (!stats.dat_chi_tieu.vu_an || !stats.dat_chi_tieu.dieu_luat)) { console.error('CHƯA ĐẠT CHỈ TIÊU SEED'); process.exitCode = 2; }

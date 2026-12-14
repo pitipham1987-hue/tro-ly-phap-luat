@@ -3,6 +3,8 @@ import type { FetchResult } from './http';
 
 export interface IngestContext {
   get(url: string): Promise<FetchResult>;
+  /** Như get nhưng trả null (và ghi log) khi trang lỗi; vẫn ném lỗi khi bị chặn hoặc mất mạng. */
+  tryGet(url: string): Promise<FetchResult | null>;
   emitVuAn(r: VuAnInput): void;
   emitVanBan(r: VanBanInput): void;
   emitDieu(r: DieuLuatInput): void;

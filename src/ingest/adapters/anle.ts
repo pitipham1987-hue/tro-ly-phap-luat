@@ -53,7 +53,7 @@ export const anleAdapter: Adapter = {
     const queue = [...ANLE_LIST_URLS]; const seen = new Set<string>();
     while (queue.length && seen.size < ctx.limits.maxListPages) {
       const u = queue.shift()!; if (seen.has(u)) continue; seen.add(u);
-      const res = await ctx.get(u);
+      const res = await ctx.tryGet(u); if (!res) continue;
       ctx.saveRaw?.(`anle-list-${seen.size}.html`, res.text);
       for (const l of links(res.text, res.url, DETAIL_RE)) if (!detail.has(l.url)) detail.set(l.url, l.text);
       for (const l of links(res.text, res.url, PAGE_RE)) if (!seen.has(l.url) && l.url.startsWith(ANLE_BASE)) queue.push(l.url);
@@ -64,7 +64,7 @@ export const anleAdapter: Adapter = {
       if (n >= ctx.limits.maxCases) break;
       const soLabel = label.match(/Án lệ số\s*(\d{1,3}\/\d{4}\/AL)/i);
       if (!ctx.limits.full && soLabel && ctx.knownCase('Án lệ số ' + soLabel[1], 'anle')) continue;
-      const res = await ctx.get(url);
+      const res = await ctx.tryGet(url); if (!res) continue;
       if (n < 3) ctx.saveRaw?.(`anle-detail-${n + 1}.html`, res.text);
       const rec = parseAnLe(res.text, res.url || url);
       if (!rec.so_hieu) { ctx.reject(url, 'Thiếu số hiệu án lệ'); continue; }

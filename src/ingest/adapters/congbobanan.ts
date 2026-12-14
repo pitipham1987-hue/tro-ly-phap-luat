@@ -53,7 +53,7 @@ export const congbobananAdapter: Adapter = {
     const queue = [...CBBA_LIST_URLS]; const seen = new Set<string>();
     while (queue.length && seen.size < ctx.limits.maxListPages) {
       const u = queue.shift()!; if (seen.has(u)) continue; seen.add(u);
-      const res = await ctx.get(u);
+      const res = await ctx.tryGet(u); if (!res) continue;
       ctx.saveRaw?.(`cbba-list-${seen.size}.html`, res.text);
       for (const l of links(res.text, res.url, DETAIL_RE)) if (!detail.has(l.url)) detail.set(l.url, l.text);
       for (const l of links(res.text, res.url, PAGE_RE)) if (!seen.has(l.url) && l.url.startsWith(CBBA_BASE)) queue.push(l.url);
@@ -63,7 +63,7 @@ export const congbobananAdapter: Adapter = {
     const half = Math.ceil(ctx.limits.maxCases / 2);
     for (const [url] of detail) {
       if (n >= ctx.limits.maxCases) break;
-      const res = await ctx.get(url);
+      const res = await ctx.tryGet(url); if (!res) continue;
       if (n < 3) ctx.saveRaw?.(`cbba-detail-${n + 1}.html`, res.text);
       const rec = parseBanAn(res.text, res.url || url);
       if (!rec.so_hieu) { ctx.reject(url, 'Thiếu số hiệu bản án'); continue; }

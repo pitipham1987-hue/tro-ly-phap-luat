@@ -46,7 +46,22 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
     const st: RunStat = { nguon: ad.id, moi: 0, cap_nhat: 0, bi_loai: 0, loi: '' };
     opts.onProgress?.(`Đang thu thập: ${ad.id}`);
     const ctx: IngestContext = {
-      get: (u) => fetcher.get(u),
+      // Thử lại từng trang khi máy chủ lỗi tạm thời (5xx, quá thời gian); không thử lại khi bị chặn hoặc mất mạng.
+      get: async (u) => {
+        for (let a = 0; ; a++) {
+          try { return await fetcher.get(u); } catch (e: any) {
+            if (e instanceof BlockedError || e instanceof OfflineError || a >= 2 || !/HTTP 5\d\d|Quá thời gian|ECONNRESET|ERR_CONNECTION|ERR_TIMED_OUT|socket/i.test(String(e?.message))) throw e;
+            log(`Thử lại ${u} sau lỗi: ${e.message}`);
+            await (opts.sleep || ((ms: number) => new Promise((r) => setTimeout(r, ms))))(10000);
+          }
+        }
+      },
+      tryGet: async (u) => {
+        try { return await ctx.get(u); } catch (e: any) {
+          if (e instanceof BlockedError || e instanceof OfflineError) throw e;
+          log(`Bỏ qua ${u}: ${e?.message || e}`); return null;
+        }
+      },
       emitVuAn: (r) => {
         if (!r.so_hieu) return ctx.reject(r.nguon_url || ad.base, 'Thiếu số hiệu');
         if (!r.nguon_url) return ctx.reject(ad.base, `Thiếu link nguồn (${r.so_hieu})`);
