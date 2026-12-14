@@ -4,7 +4,7 @@ import { capXetXuFromText, loaiAnFromText, parseVnDate } from '../normalize';
 import { labelBlock, labelValue, splitSections } from '../sections';
 import { pdfToText } from '../pdf';
 import type { Adapter, IngestContext } from '../types';
-import { finishCase, firstSentences, links } from './common';
+import { finishCase, ketQuaFrom, links } from './common';
 
 export const ANLE_BASE = 'https://anle.toaan.gov.vn';
 /** Trang danh sách án lệ (có phân trang). Sửa tại đây nếu cổng đổi đường dẫn. */
@@ -41,7 +41,7 @@ export function parseAnLe(html: string, url: string, fullText = '') {
   const nguonAL = meta.nguon || labelBlock(text, /Nguồn án lệ\s*[:：]?/iu, [/Vị trí nội dung án lệ/iu, /Khái quát nội dung/iu, /\n\n/], 800);
   const khaiQuat = labelBlock(text, /Khái quát nội dung của án lệ\s*[:：]?/iu, [/Quy định của pháp luật liên quan/iu, /Từ khóa của án lệ/iu, /NỘI DUNG VỤ ÁN/u], 3000);
   const phapLuat = labelBlock(text, /Quy định của pháp luật liên quan đến án lệ\s*[:：]?/iu, [/Từ khóa của án lệ/iu, /NỘI DUNG VỤ ÁN/u], 2000);
-  const noiDung = labelBlock(text, /Nội dung án lệ\s*[:：]/iu, [/NỘI DUNG VỤ ÁN/u, /NỘI DUNG VỤ VIỆC/u, /\n(?:Nguồn án lệ|Vị trí nội dung)/iu], 5000);
+  const noiDung = labelBlock(text, /Nội dung án lệ\s*[:：]/iu, [/NỘI DUNG VỤ ÁN/u, /NỘI DUNG VỤ VIỆC/u, /\n\s*(?:NHẬN ĐỊNH|QUYẾT ĐỊNH)/u, /\n(?:Nguồn án lệ|Vị trí nội dung)/iu], 5000);
   const sec = splitSections(text);
   const toaM = nguonAL.match(/của\s+((?:Hội đồng Thẩm phán|Tòa án nhân dân|Toà án nhân dân|Ủy ban Thẩm phán|TAND|Tòa)[^,;.\n]{2,150}?)(?=\s+về\s|[,;.]|$)/u);
   const loaiNguon = loaiAnFromText(meta.linh_vuc) || loaiAnFromText((veM?.[1] || '') + ' ' + nguonAL);
@@ -58,7 +58,7 @@ export function parseAnLe(html: string, url: string, fullText = '') {
     toa_an: toaM ? toaM[1].trim() : '',
     nam: ngay ? +ngay.slice(0, 4) : (so_hieu.match(/\/(\d{4})\//) ? +so_hieu.match(/\/(\d{4})\//)![1] : null),
     ngay,
-    ket_qua: firstSentences(sec.quyet_dinh || '', 500),
+    ket_qua: ketQuaFrom(sec.quyet_dinh || ''),
     tom_tat: [khaiQuat, thuocTinh].filter(Boolean).join('\n'),
     noi_dung_an_le: noiDung,
     nhan_dinh: sec.nhan_dinh || '',

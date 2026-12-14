@@ -6,39 +6,32 @@ const V = 'https://vbpl.vn';
 const G = 'https://vanban.chinhphu.vn';
 const page = (body) => `<html><head><title>t</title></head><body>${body}</body></html>`;
 
-const anleDetail = (so, ve, loai, nguon, khaiQuat, phapLuat, noiDung, nhanDinh, quyetDinh) => page(`
-<h1>Án lệ số ${so}</h1><p>${ve}</p>
-<p>Nguồn án lệ: ${nguon}</p>
-<p>Khái quát nội dung của án lệ: ${khaiQuat}</p>
-<p>Quy định của pháp luật liên quan đến án lệ: ${phapLuat}</p>
-<p>Từ khóa của án lệ: kiểm thử</p>
-<p>Nội dung án lệ: ${noiDung}</p>
-<h2>NỘI DUNG VỤ ÁN</h2><p>Nội dung vụ án kiểm thử (${loai}).</p>
-<h2>NHẬN ĐỊNH CỦA TÒA ÁN</h2><p>${nhanDinh}</p>
-<h2>QUYẾT ĐỊNH</h2><p>${quyetDinh}</p>`);
+/** Trang chi tiết án lệ theo cấu trúc thật của cổng (khối "Thuộc tính"); toàn văn nằm ở PDF riêng. */
+const anleDetail = (so, ten, ngay, nguon, trangThai, linhVuc) => page(`
+<div class="menu">Lĩnh vực<br>Hình sự<br>Hành chính<br>Dân sự</div>
+<h2>${so}</h2><p>${ten}</p>
+<table><tr><td>Số án lệ</td><td>${so}</td></tr><tr><td>Tên án lệ</td><td>${ten}</td></tr>
+<tr><td>Ngày thông qua</td><td>${ngay}</td></tr><tr><td>Ngày công bố</td><td>${ngay}</td></tr>
+<tr><td>Quyết định công bố</td><td>Quyết định KIỂM THỬ về việc công bố án lệ</td></tr><tr><td>Ngày áp dụng</td><td>${ngay}</td></tr>
+<tr><td>Nguồn án lệ</td><td>${nguon}</td></tr><tr><td>Trạng thái</td><td>${trangThai}</td></tr><tr><td>Lĩnh vực</td><td>${linhVuc}</td></tr></table>
+<iframe class="viewpdf" src="/webcenter/pdfview?dDocName=X"></iframe>`);
+const LIST = (h, p = 0) => `${A}/webcenter/portal/anle/anle?selectedPage=${p}&docType=AnLe&mucHienThi=9009&hieuLuc=${h}`;
 
-export const PAGES: Record<string, { status: number; text: string }> = {
+export const PAGES: Record<string, { status: number; text: string; pdf?: string }> = {
   [`${A}/robots.txt`]: { status: 404, text: '<html>404</html>' },
   [`${C}/robots.txt`]: { status: 200, text: 'User-agent: *\nDisallow: /admin\n' },
   [`${V}/robots.txt`]: { status: 404, text: 'not found' },
   [`${G}/robots.txt`]: { status: 200, text: 'User-agent: *\nAllow: /' },
-  [`${A}/webcenter/portal/anle/anle`]: { status: 200, text: page(`<a href="/webcenter/portal/anle/chitietanle?dDocName=KT001">Án lệ số 91/2099/AL</a> <a href="/webcenter/portal/anle/chitietanle?dDocName=KT002">Án lệ số 92/2099/AL</a> <a href="?selectedPage=2">2</a>`) },
-  [`${A}/webcenter/portal/anle/anle?selectedPage=2`]: { status: 200, text: page(`<a href="/webcenter/portal/anle/chitietanle?dDocName=KT003">Án lệ không số</a>`) },
-  [`${A}/webcenter/portal/anle/home`]: { status: 200, text: page('') },
-  [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT001`]: { status: 200, text: anleDetail('91/2099/AL', 'Về việc KIỂM THỬ tranh chấp đặt cọc mua bán nhà', 'dân sự',
-    'Quyết định giám đốc thẩm số 99/2099/DS-GĐT ngày 01-02-2099 của Hội đồng Thẩm phán Tòa án nhân dân tối cao về vụ án dân sự kiểm thử.',
-    'Trường hợp KIỂM THỬ bên nhận đặt cọc vi phạm thỏa thuận đặt cọc thì phải trả lại tiền đặt cọc và một khoản tiền tương đương.',
-    'Điều 328 Bộ luật Dân sự năm 2015.',
-    'Xét thấy bên nhận đặt cọc KIỂM THỬ đã không thực hiện việc giao kết hợp đồng mua bán nhà nên phải chịu phạt cọc theo thỏa thuận.',
-    'Theo hồ sơ KIỂM THỬ, ông Nguyễn Văn Kiểm trú tại số 12 đường Thử Nghiệm có số CCCD 001099000123 đã nhận tiền đặt cọc. Tòa án nhận định bên nhận đặt cọc vi phạm nghĩa vụ giao kết hợp đồng nên phải chịu phạt cọc.',
-    'Hủy bản án dân sự phúc thẩm KIỂM THỬ và giao hồ sơ cho Tòa án xét xử lại.') },
-  [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT002`]: { status: 200, text: anleDetail('92/2099/AL', 'Về tội KIỂM THỬ cố ý gây thương tích', 'hình sự',
-    'Quyết định giám đốc thẩm số 98/2099/HS-GĐT ngày 03-04-2099 của Hội đồng Thẩm phán Tòa án nhân dân tối cao về vụ án hình sự kiểm thử.',
-    'Trường hợp KIỂM THỬ bị cáo dùng hung khí nguy hiểm gây thương tích cho người khác thì định tội cố ý gây thương tích.',
-    'Điều 134 Bộ luật Hình sự năm 2015.',
-    'Hành vi KIỂM THỬ dùng hung khí nguy hiểm gây thương tích cho bị hại cấu thành tội cố ý gây thương tích theo quy định.',
-    'Tòa án nhận định hành vi KIỂM THỬ dùng dao là hung khí nguy hiểm gây thương tích cho bị hại đã cấu thành tội cố ý gây thương tích.',
-    'Không chấp nhận kháng nghị giám đốc thẩm KIỂM THỬ, giữ nguyên bản án hình sự phúc thẩm.') },
+  [LIST(1)]: { status: 200, text: page(`<a href="http://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=KT001">91/2099/AL</a> <a href="http://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=KT001&Tab=vblq">vb</a> <a href="?selectedPage=1&docType=AnLe&mucHienThi=9009&hieuLuc=1">2</a>`) },
+  [LIST(1, 1)]: { status: 200, text: page(`<a href="http://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName=KT002">92/2099/AL</a>`) },
+  [LIST(2)]: { status: 200, text: page(`<a href="/webcenter/portal/anle/chitietanle?dDocName=KT003">Án lệ không số</a>`) },
+  [LIST(3)]: { status: 200, text: page('') },
+  [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT001`]: { status: 200, text: anleDetail('91/2099/AL', 'Về việc KIỂM THỬ tranh chấp đặt cọc mua bán nhà', '01/02/2099',
+    'Quyết định giám đốc thẩm số 99/2099/DS-GĐT ngày 01-02-2099 của Hội đồng Thẩm phán TANDTC', 'Đang có hiệu lực', 'Dân sự') },
+  [`${A}/webcenter/ShowProperty?nodeId=/UCMServer/KT001`]: { status: 200, text: '', pdf: 'anle-KT001.pdf' },
+  [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT002`]: { status: 200, text: anleDetail('92/2099/AL', 'Về tội KIỂM THỬ cố ý gây thương tích', '03/04/2099',
+    'Quyết định giám đốc thẩm số 98/2099/HS-GĐT ngày 03-04-2099 của Hội đồng Thẩm phán TANDTC', 'Đang có hiệu lực', 'Hình sự') },
+  [`${A}/webcenter/ShowProperty?nodeId=/UCMServer/KT002`]: { status: 200, text: '', pdf: 'anle-KT002.pdf' },
   [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT003`]: { status: 200, text: page('<p>Trang KIỂM THỬ không có số hiệu</p>') },
 
   [`${C}/0tat1cvn/ban-an-quyet-dinh`]: { status: 200, text: page(`<a href="/2ta900001t1cvn/chi-tiet-ban-an">BA1</a><a href="/2ta900002t1cvn/chi-tiet-ban-an">BA2</a><a href="/2ta900003t1cvn/chi-tiet-ban-an">BA3</a>`) },
@@ -46,13 +39,13 @@ export const PAGES: Record<string, { status: number; text: string }> = {
   [`${C}/2ta900001t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 501/2099/DS-PT</h2><div>Tên bản án: Tranh chấp KIỂM THỬ hợp đồng vay tài sản</div>
     <div>Cấp xét xử: Phúc thẩm</div><div>Loại vụ/việc: Dân sự</div><div>Tòa án xét xử: TAND tỉnh Kiểm Thử</div><div>Ngày tuyên án: 05/06/2099</div><div>Áp dụng án lệ: Không</div>
     <div>Thông tin về vụ/việc: Nguyên đơn KIỂM THỬ yêu cầu bị đơn trả nợ vay theo Điều 463 Bộ luật Dân sự năm 2015.</div>
-    <h3>NHẬN ĐỊNH CỦA TÒA ÁN</h3><p>Bị đơn KIỂM THỬ đã nhận tiền vay nhưng không trả đúng hạn nên phải trả nợ gốc và lãi theo thỏa thuận hợp đồng vay tài sản.</p>
-    <h3>QUYẾT ĐỊNH</h3><p>Không chấp nhận kháng cáo KIỂM THỬ của bị đơn, giữ nguyên bản án sơ thẩm.</p>`) },
+    <iframe id="iframe_pub" src="/Resources/pdfjs/web/viewer.html?file=%2F3ta900001t1cvn/"></iframe><a href="/2ta900002t1cvn/chi-tiet-ban-an">liên quan</a>`) },
+  [`${C}/3ta900001t1cvn/`]: { status: 200, text: '', pdf: 'banan-900001.pdf' },
   [`${C}/2ta900002t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 502/2099/HS-ST</h2><div>Tên bản án: KIỂM THỬ tội trộm cắp tài sản</div>
     <div>Cấp xét xử: Sơ thẩm</div><div>Loại vụ/việc: Hình sự</div><div>Tòa án xét xử: TAND huyện Thử Nghiệm</div><div>Ngày tuyên án: 07/08/2099</div>
     <div>Thông tin về vụ/việc: Bị cáo KIỂM THỬ lén lút chiếm đoạt tài sản, bị truy tố theo Điều 173 Bộ luật Hình sự năm 2015.</div>
-    <h3>NHẬN ĐỊNH CỦA TÒA ÁN</h3><p>Hành vi KIỂM THỬ lén lút chiếm đoạt chiếc xe máy của bị hại đủ yếu tố cấu thành tội trộm cắp tài sản.</p>
-    <h3>QUYẾT ĐỊNH</h3><p>Tuyên bố bị cáo KIỂM THỬ phạm tội trộm cắp tài sản, xử phạt 12 tháng tù.</p>`) },
+    <iframe id="iframe_pub" src="/Resources/pdfjs/web/viewer.html?file=%2F3ta900002t1cvn/"></iframe>`) },
+  [`${C}/3ta900002t1cvn/`]: { status: 200, text: '', pdf: 'banan-900002.pdf' },
   [`${C}/2ta900003t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 503/2099/HC-ST</h2><div>Loại vụ/việc: Hành chính</div><div>Tòa án xét xử: TAND KIỂM THỬ</div>`) },
 
   [`${V}/pages/vbpq-timkiem.aspx?type=0&s=1&SearchIn=Title,Title1&Keyword=${encodeURIComponent('Bộ luật Dân sự')}`]: { status: 200, text: page(`<a href="/TW/Pages/vbpq-toanvan.aspx?ItemID=990001">Bộ luật Dân sự năm 2015 (KIỂM THỬ)</a>`) },
@@ -65,7 +58,7 @@ export const PAGES: Record<string, { status: number; text: string }> = {
 };
 
 /** Bộ tải giả: phục vụ trang từ PAGES, ghi lại các URL đã tải. */
-export function fakeFetcher(pages: Record<string, { status: number; text: string }> = PAGES) {
+export function fakeFetcher(pages: Record<string, { status: number; text: string; pdf?: string }> = PAGES) {
   const hits: string[] = [];
 
   return {
@@ -75,6 +68,12 @@ export function fakeFetcher(pages: Record<string, { status: number; text: string
       const p = pages[url];
       if (!p) throw new Error('HTTP 404: ' + url);
       if (p.status >= 400) throw new Error(`HTTP ${p.status}: ${url}`);
+      if (p.pdf) {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const fs = require('node:fs'); const path = require('node:path');
+        const bytes = new Uint8Array(fs.readFileSync(path.join(process.cwd(), 'tests', 'fixtures', p.pdf)));
+        return { url, status: p.status, text: '', contentType: 'application/pdf', bytes };
+      }
       return { url, status: p.status, text: p.text, contentType: 'text/html' };
     },
   };

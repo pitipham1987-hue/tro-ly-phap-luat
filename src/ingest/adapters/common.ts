@@ -45,3 +45,11 @@ export function firstSentences(s: string, max = 600): string {
   for (const x of splitSentences(s)) { if (n + x.length > max && out.length) break; out.push(x); n += x.length; }
   return out.join(' ') || s.slice(0, max);
 }
+
+/** Phần kết quả trong mục QUYẾT ĐỊNH: bỏ qua các câu "Căn cứ...", trích nguyên văn từ câu tuyên đầu tiên. */
+export function ketQuaFrom(quyetDinh: string, max = 600): string {
+  const q = quyetDinh.replace(/\s+\n/g, '\n');
+  const i = q.search(/(?:^|\n|[.;:]\s+)\s*(?:\d+\.\s*)?(?:Tuyên bố|Tuyên|Xử phạt|Chấp nhận|Không chấp nhận|Bác|Hủy|Huỷ|Sửa|Giữ nguyên|Đình chỉ|Công nhận|Buộc|Chấp thuận)/u);
+  const from = i >= 0 ? q.slice(i).replace(/^[\n.;:\s]+/, '') : q;
+  return firstSentences(from.replace(/\n+/g, ' '), max);
+}

@@ -80,7 +80,7 @@ test('thu thập tăng dần: chạy 2 lần không tạo bản ghi trùng; nộ
   assert.equal(s2.stats.reduce((a, s) => a + s.moi + s.cap_nhat, 0), 0);
   const changed = { ...PAGES };
   const k = 'https://congbobanan.toaan.gov.vn/2ta900001t1cvn/chi-tiet-ban-an';
-  changed[k] = { status: 200, text: PAGES[k].text.replace('giữ nguyên bản án sơ thẩm', 'sửa bản án sơ thẩm') };
+  changed[k] = { status: 200, text: PAGES[k].text.replace('hợp đồng vay tài sản<', 'hợp đồng vay tài sản (đã đính chính)<') };
   const s3 = await runIngest(db, { trigger: 'kiem_thu', fetcher: fakeFetcher(changed) as any, sleep: async () => {}, full: true });
   assert.deepEqual(count(), before);
   assert.equal(s3.stats.find((s) => s.nguon === 'congbobanan')!.cap_nhat, 1);

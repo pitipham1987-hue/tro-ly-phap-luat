@@ -19,6 +19,10 @@ on:
         description: 'Biểu thức tìm trong HTML thô khi chẩn đoán'
         required: false
         default: ''
+      key:
+        description: 'Chuỗi cần xem ngữ cảnh trong dữ liệu trang (ngăn bởi |)'
+        required: false
+        default: ''
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -34,6 +38,7 @@ jobs:
       DIAG_GREP: ${{ inputs.grep }}
       DIAG_FOLLOW: ${{ inputs.follow }}
       DIAG_RAWRE: ${{ inputs.rawre }}
+      DIAG_KEY: ${{ inputs.key }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci

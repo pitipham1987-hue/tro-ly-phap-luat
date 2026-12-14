@@ -7,6 +7,15 @@ import type { Adapter, IngestContext } from '../types';
 import { links } from './common';
 
 export const VBPL_BASE = 'https://vbpl.vn';
+
+/** Trang vbpl.vn (Next.js) gửi nội dung trong các đoạn self.__next_f.push([1,"..."]) ngay trong HTML: ghép và giải mã. */
+export function decodeNextFlight(html: string): string {
+  const parts: string[] = [];
+  for (const m of String(html).matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)) {
+    try { parts.push(JSON.parse(m[1])); } catch { /* bỏ qua đoạn lỗi */ }
+  }
+  return parts.join('');
+}
 export const vbplSearchUrl = (kw: string) => `${VBPL_BASE}/pages/vbpq-timkiem.aspx?type=0&s=1&SearchIn=Title,Title1&Keyword=${encodeURIComponent(kw)}`;
 
 /** Tên luật trong trích dẫn -> từ khóa tìm kiếm + năm (nếu có). */

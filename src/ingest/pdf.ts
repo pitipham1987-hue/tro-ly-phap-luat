@@ -17,5 +17,12 @@ export async function pdfToText(bytes: Uint8Array): Promise<string> {
     pages.push(lines.join('\n'));
   }
   await pdf.destroy?.();
-  return pages.join('\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').normalize('NFC').trim();
+  return joinWrapped(pages.join('\n').normalize('NFC'));
+}
+
+/** Nối các dòng bị ngắt do xuống dòng trong PDF: dòng chưa kết thúc bằng dấu câu và dòng sau bắt đầu bằng chữ thường hoặc chữ số. */
+export function joinWrapped(t: string): string {
+  return t.replace(/[ \t]+/g, ' ')
+    .replace(/([^.:;!?\n])[ ]*\n[ ]*(?!\d{1,2}[.)]\s)(?=[a-zđàáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ(\d])/gu, '$1 ')
+    .replace(/\n{3,}/g, '\n\n').trim();
 }

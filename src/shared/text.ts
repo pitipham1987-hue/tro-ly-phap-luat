@@ -67,6 +67,6 @@ export function splitSentences(s: string): string[] {
 export function findLawCitations(s: string): string[] {
   const re = /(?:khoản\s+\d+\s+)?Điều\s+(\d+[a-zđ]?)(?:\s*,\s*\d+[a-zđ]?)*\s+(?:của\s+)?((?:Bộ luật|Luật|Pháp lệnh|Nghị quyết)\s+[^.;,()\n]{2,80}?)(?=[.;,()\n]|$|\s+(?:và|thì|để|đã|được|quy định)(?=\s|$))/giu;
   const out = new Set<string>();
-  for (const m of String(s || '').matchAll(re)) out.add(`Điều ${m[1]} ${m[2].trim()}`);
+  for (const m of String(s || '').matchAll(re)) out.add(`Điều ${m[1]} ${m[2].trim().replace(/\s+năm$/u, '')}`);
   return [...out];
 }

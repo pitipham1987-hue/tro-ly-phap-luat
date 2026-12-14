@@ -10,6 +10,7 @@ import { dashboard } from './main/queries';
 import { PoliteFetcher } from './ingest/http';
 import { htmlToText, stripDiacritics } from './shared/text';
 import { pdfToText } from './ingest/pdf';
+import { decodeNextFlight } from './ingest/adapters/vbpl';
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -83,6 +84,14 @@ async function diag() {
       const ri = r.text.search(/Điều\s*(?:<[^>]+>\s*)*1\s*(?:<[^>]+>\s*)*\./u);
       if (ri >= 0) console.log('RAWSNIP', JSON.stringify(r.text.slice(Math.max(0, ri - 800), ri + 2500)));
       for (const k of ['Tình trạng', 'hiệu lực', 'Số ký hiệu', 'Ngày ban hành']) { const j = r.text.indexOf(k); if (j >= 0) console.log('RAWKEY', k, JSON.stringify(r.text.slice(Math.max(0, j - 300), j + 600))); }
+      if (/__next_f\.push/.test(r.text)) {
+        const flight = decodeNextFlight(r.text);
+        console.log('FLIGHT', flight.length);
+        for (const k of (process.env.DIAG_KEY || '').split('|').filter(Boolean)) {
+          let j = -1; let c = 0;
+          while ((j = flight.indexOf(k, j + 1)) >= 0 && c++ < 4) console.log('FKEY', k, JSON.stringify(flight.slice(Math.max(0, j - 700), j + 700)));
+        }
+      }
       const dieu = txt.search(/\n\s*Điều\s+1\s*\./u);
       if (dieu > 0) console.log('DIEU1', JSON.stringify(txt.slice(dieu, dieu + 1500)));
     } catch (e: any) { console.log('DIAG', u, 'LOI', e?.constructor?.name, e?.message); }
