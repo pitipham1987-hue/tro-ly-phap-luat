@@ -4,7 +4,6 @@ import { htmlToText, normalize, stripDiacritics } from '../../shared/text';
 import { parseVnDate } from '../normalize';
 import { labelValue } from '../sections';
 import type { Adapter, IngestContext } from '../types';
-import { links } from './common';
 
 export const VBPL_BASE = 'https://vbpl.vn';
 
@@ -16,13 +15,79 @@ export function decodeNextFlight(html: string): string {
   }
   return parts.join('');
 }
-export const vbplSearchUrl = (kw: string) => `${VBPL_BASE}/pages/vbpq-timkiem.aspx?type=0&s=1&SearchIn=Title,Title1&Keyword=${encodeURIComponent(kw)}`;
+/** Sơ đồ trang (sitemap) — robots.txt của vbpl.vn cho phép, chỉ cấm /api/ và /Pages/. */
+export const VBPL_SITEMAP = `${VBPL_BASE}/sitemap.xml`;
+
+export function slugify(s: string): string {
+  return stripDiacritics(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/** Lấy đối tượng JSON bắt đầu tại vị trí dấu "{" (đếm ngoặc, bỏ qua chuỗi). */
+export function jsonObjectAt(s: string, start: number): any {
+  let depth = 0; let inStr = false;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) { if (c === '\\') i++; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true; else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) { try { return JSON.parse(s.slice(start, i + 1)); } catch { return null; } }
+  }
+  return null;
+}
+
+/** Bóc trang chi tiết văn bản vbpl.vn: thuộc tính (initialDoc) và toàn văn HTML. */
+export function parseVbplPage(html: string) {
+  const flight = decodeNextFlight(html);
+  const k = flight.indexOf('"initialDoc":{');
+  const doc = k >= 0 ? jsonObjectAt(flight, k + '"initialDoc":'.length) : null;
+  let content = '';
+  const ref = doc?.documentContent?.content;
+  if (typeof ref === 'string' && /^\$[0-9a-f]+$/i.test(ref)) {
+    const m = new RegExp(`(?:^|\\n|[\\]}])${ref.slice(1)}:T([0-9a-f]+),`).exec(flight);
+    if (m) {
+      const startIdx = m.index + m[0].length;
+      const bytes = Buffer.from(flight.slice(startIdx, startIdx + parseInt(m[1], 16) + 16), 'utf8').subarray(0, parseInt(m[1], 16));
+      content = bytes.toString('utf8');
+    }
+  } else if (typeof ref === 'string' && ref.length > 50) content = ref;
+  if (!content) { const i = flight.search(/<html|<body|class=\\?"prov-/); const j = flight.indexOf('</html>', i); if (i >= 0) content = flight.slice(i, j > i ? j + 7 : undefined); }
+  const links = [...new Set([...flight.matchAll(/\/van-ban\/chi-tiet\/([a-z0-9-]+)/g)].map((x) => `${VBPL_BASE}/van-ban/chi-tiet/${x[1]}`))];
+  return {
+    so_hieu: String(doc?.docNum || '').trim(),
+    ten: String(doc?.title || '').trim(),
+    loai: String(doc?.docType?.name || '').trim(),
+    co_quan: String(doc?.agencyName || '').trim(),
+    ngay_ban_hanh: String(doc?.issueDate || '').slice(0, 10),
+    ngay_hieu_luc: String(doc?.effFrom || '').slice(0, 10),
+    tinh_trang: String(doc?.effStatus?.name || '').trim(),
+    text: content ? htmlToText(content) : '',
+    links,
+  };
+}
 
 /** Tên luật trong trích dẫn -> từ khóa tìm kiếm + năm (nếu có). */
-export function lawKey(luat: string): { kw: string; nam: string } {
-  const nam = luat.match(/năm\s+(\d{4})/i)?.[1] || luat.match(/\b(19|20)\d{2}\b/)?.[0] || '';
+export function lawKey(luat: string): { kw: string; nam: string; so: string } {
+  const so = luat.match(/\d{1,4}\/\d{4}\/[A-ZĐ0-9-]+/u)?.[0] || '';
+  const nam = luat.match(/năm\s+(\d{4})/i)?.[1] || so.split('/')[1] || '';
   const kw = luat.replace(/\(.*$/, '').replace(/\s+năm\s+\d{4}.*$/i, '').replace(/\s+(?:số|\d{1,3}\/\d{4}).*$/i, '').trim();
-  return { kw, nam };
+  return { kw, nam, so };
+}
+
+/** Chọn trang văn bản trên vbpl.vn khớp tên luật được trích dẫn (theo đường dẫn chuẩn của trang). Không đoán khi có nhiều ứng viên. */
+export function pickLawUrl(urls: string[], luat: string): { url: string; note: string } {
+  const { kw, nam, so } = lawKey(luat);
+  const slugOf = (u: string) => u.slice(u.lastIndexOf('/') + 1);
+  if (so) {
+    const key = slugify(so);
+    const hit = urls.filter((u) => slugOf(u).includes(`-${key}-`) || slugOf(u).includes(`-${key}--`));
+    if (hit.length === 1) return { url: hit[0], note: '' };
+  }
+  const base = slugify(kw);
+  if (!base) return { url: '', note: 'Không xác định được tên văn bản' };
+  const re = new RegExp(`^${base}-so-[0-9a-z]+-${nam || '\\d{4}'}-[a-z0-9]+--[a-z0-9-]+$`);
+  const hit = urls.filter((u) => re.test(slugOf(u)));
+  if (hit.length === 1) return { url: hit[0], note: '' };
+  if (!hit.length) return { url: '', note: 'Không tìm thấy trên vbpl.vn' };
+  return { url: '', note: `Có ${hit.length} văn bản cùng tên, trích dẫn thiếu năm/số hiệu nên không chọn` };
 }
 
 export function splitArticles(text: string): { dieu: string; tieu_de: string; noi_dung: string }[] {
@@ -54,50 +119,55 @@ export const vbplAdapter: Adapter = {
   id: 'vbpl', base: VBPL_BASE, kind: 'van_ban',
   async run(ctx: IngestContext) {
     const cited = ctx.citedLaws();
-    // Gom điều luật theo văn bản
     const byLaw = new Map<string, { luat: string; dieu: Set<string>; count: number }>();
     for (const c of cited) {
       const k = normalize(c.luat);
       const g = byLaw.get(k) || { luat: c.luat, dieu: new Set<string>(), count: 0 };
       g.dieu.add(c.dieu); g.count += c.count; byLaw.set(k, g);
     }
-    const laws = [...byLaw.values()].sort((a, b) => b.count - a.count).slice(0, 25);
+    const laws = [...byLaw.values()].sort((a, b) => b.count - a.count).slice(0, 30);
     ctx.log(`vbpl: ${laws.length} văn bản được trích dẫn`);
-    for (const law of laws) {
-      const { kw, nam } = lawKey(law.luat);
-      if (!kw) continue;
-      const res = await ctx.get(vbplSearchUrl(kw));
-      ctx.saveRaw?.(`vbpl-search-${stripDiacritics(kw).replace(/\W+/g, '-').slice(0, 30)}.html`, res.text);
-      const cands = links(res.text, res.url, /vbpq-(?:toanvan|thuoctinh)\.aspx\?.*ItemID=\d+/i);
-      const want = stripDiacritics(normalize(kw));
-      const pick = cands.find((c) => stripDiacritics(normalize(c.text)).includes(want) && (!nam || c.text.includes(nam))) || cands.find((c) => stripDiacritics(normalize(c.text)).includes(want));
-      if (!pick) { ctx.reject(vbplSearchUrl(kw), `Không tìm thấy "${law.luat}" trên vbpl.vn`); continue; }
-      const itemId = pick.url.match(/ItemID=(\d+)/i)![1];
-      const prefix = pick.url.replace(/vbpq-(?:toanvan|thuoctinh)\.aspx.*$/i, '');
-      const ttUrl = `${prefix}vbpq-thuoctinh.aspx?ItemID=${itemId}`;
-      const tvUrl = `${prefix}vbpq-toanvan.aspx?ItemID=${itemId}`;
-      const tt = parseThuocTinh((await ctx.get(ttUrl)).text);
-      const tvRes = await ctx.get(tvUrl);
-      ctx.saveRaw?.(`vbpl-toanvan-${itemId}.html`, tvRes.text.slice(0, 400000));
-      const full = htmlToText(tvRes.text);
-      const so_hieu = tt.so_hieu || (full.match(/(?:Luật|Bộ luật)\s+số\s*[:：]?\s*(\d+\/\d{4}\/QH\d+)/u)?.[1] || '');
-      if (!so_hieu) { ctx.reject(tvUrl, 'Thiếu số hiệu văn bản'); continue; }
-      const ten = tt.ten || pick.text;
-      const missing: string[] = [];
-      if (!tt.tinh_trang) missing.push('Tình trạng hiệu lực');
-      if (!tt.ngay_ban_hanh) missing.push('Ngày ban hành');
-      ctx.emitVanBan({
-        so_hieu, ten, loai: tt.loai || (ten.match(/^(Bộ luật|Luật|Nghị định|Nghị quyết|Pháp lệnh|Thông tư)/)?.[1] || ''),
-        co_quan: tt.co_quan, ngay_ban_hanh: tt.ngay_ban_hanh, ngay_hieu_luc: tt.ngay_hieu_luc,
-        tinh_trang_hieu_luc: tt.tinh_trang, nguon: 'vbpl', nguon_url: tvUrl,
-        noi_dung_trich: full.slice(0, 2000), truong_thieu: missing,
-      });
-      ctx.mapLaw(law.luat, so_hieu);
-      const arts = splitArticles(full);
-      // Lấy các Điều được trích dẫn; nếu chưa đủ thì lấy thêm các Điều liền kề đầu văn bản cho đủ chỉ tiêu.
-      const wanted = new Set([...law.dieu].map((d) => d.replace(/\s+/g, ' ')));
-      for (const a of arts) if (wanted.has(a.dieu)) ctx.emitDieu({ so_hieu_van_ban: so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: a.noi_dung, nguon: 'vbpl', nguon_url: tvUrl });
-      for (const d of wanted) if (!arts.some((a) => a.dieu === d)) ctx.reject(tvUrl, `Không tách được ${d} trong ${so_hieu}`);
+    if (!laws.length) return;
+    // Danh mục trang văn bản từ sơ đồ trang
+    const urls = new Set<string>();
+    const idx = await ctx.get(VBPL_SITEMAP);
+    const maps = [...idx.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+    for (const sm of /<sitemapindex/i.test(idx.text) ? maps : []) {
+      const r = await ctx.tryGet(sm); if (!r) continue;
+      for (const m of r.text.matchAll(/<loc>([^<]+\/van-ban\/chi-tiet\/[^<]+)<\/loc>/g)) urls.add(m[1].trim());
+    }
+    if (!/<sitemapindex/i.test(idx.text)) for (const m of maps) if (m.includes('/van-ban/chi-tiet/')) urls.add(m);
+    ctx.log(`vbpl: sơ đồ trang có ${urls.size} văn bản`);
+    const pending = [...laws]; const done = new Map<string, ReturnType<typeof parseVbplPage>>();
+    // Hai lượt: lượt 2 dùng thêm liên kết văn bản liên quan thu được từ các trang đã tải (văn bản không có trong sơ đồ trang).
+    for (let pass = 0; pass < 2 && pending.length; pass++) {
+      for (const law of [...pending]) {
+        const pick = pickLawUrl([...urls], law.luat);
+        if (!pick.url) { if (pass === 1) ctx.reject(VBPL_SITEMAP, `"${law.luat}": ${pick.note}`); continue; }
+        pending.splice(pending.indexOf(law), 1);
+        // Nhiều cách trích dẫn có thể trỏ cùng một văn bản: tải trang một lần, lấy đủ các điều được trích.
+        let d = done.get(pick.url);
+        if (!d) {
+          const res = await ctx.tryGet(pick.url); if (!res) continue;
+          ctx.saveRaw?.(`vbpl-${slugify(law.luat).slice(0, 40)}.html`, res.text.slice(0, 300000));
+          d = parseVbplPage(res.text); done.set(pick.url, d);
+          for (const l of d.links) urls.add(l);
+          if (!d.so_hieu) { ctx.reject(pick.url, 'Thiếu số hiệu văn bản'); continue; }
+          const missing: string[] = [];
+          if (!d.tinh_trang) missing.push('Tình trạng hiệu lực');
+          if (!d.ngay_ban_hanh) missing.push('Ngày ban hành');
+          ctx.emitVanBan({
+            so_hieu: d.so_hieu, ten: d.ten, loai: d.loai, co_quan: d.co_quan, ngay_ban_hanh: d.ngay_ban_hanh, ngay_hieu_luc: d.ngay_hieu_luc,
+            tinh_trang_hieu_luc: d.tinh_trang, nguon: 'vbpl', nguon_url: pick.url, noi_dung_trich: d.text.slice(0, 2000), truong_thieu: missing,
+          });
+        }
+        if (!d.so_hieu) continue;
+        ctx.mapLaw(law.luat, d.so_hieu);
+        const arts = splitArticles(d.text);
+        const wanted = new Set([...law.dieu].map((x) => x.replace(/\s+/g, ' ')));
+        for (const a2 of arts) if (wanted.has(a2.dieu)) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a2.dieu, khoan: '', tieu_de: a2.tieu_de, noi_dung: a2.noi_dung, nguon: 'vbpl', nguon_url: pick.url });
+        for (const w of wanted) if (!arts.some((x) => x.dieu === w)) ctx.reject(pick.url, `Không tách được ${w} trong ${d.so_hieu}`);
+      }
     }
   },
 };

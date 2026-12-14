@@ -13,7 +13,7 @@ export function topicOf(ten: string, tomTat: string): string {
 export function buildSuggestions(db: Db, rt: Retrievers) {
   const out: { nhom: string; cau_hoi: string; pham_vi: string }[] = [];
   for (const nhom of ['dan_su', 'hinh_su'] as const) {
-    const rows = db.all(`SELECT id, ten, tom_tat FROM vu_an WHERE nhom=? ORDER BY loai_ban_ghi='an_le' DESC, (noi_dung_an_le!='' OR nhan_dinh!='') DESC, id LIMIT 30`, [nhom]);
+    const rows = db.all(`SELECT id, ten, tom_tat FROM vu_an WHERE nhom=? ORDER BY (noi_dung_an_le!='' OR nhan_dinh!='') DESC, loai_ban_ghi='an_le' DESC, id LIMIT 30`, [nhom]);
     let n = 0;
     for (const r of rows) {
       if (n >= 2) break;
@@ -21,7 +21,7 @@ export function buildSuggestions(db: Db, rt: Retrievers) {
       if (!topic || topic.length < 6) continue;
       const q = nhom === 'hinh_su' ? `Kinh nghiệm xét xử ${topic.charAt(0).toLowerCase() + topic.slice(1)}?` : `Tòa án xử lý thế nào khi ${topic.charAt(0).toLowerCase() + topic.slice(1)}?`;
       const a = buildAnswer(rt, q, nhom);
-      if (a.found && a.vu_an.some((v) => v.id === r.id)) { out.push({ nhom: nhom === 'dan_su' ? 'Dân sự' : 'Hình sự', cau_hoi: q, pham_vi: nhom }); n++; }
+      if (a.found && a.kinh_nghiem.length && a.vu_an.some((v) => v.id === r.id)) { out.push({ nhom: nhom === 'dan_su' ? 'Dân sự' : 'Hình sự', cau_hoi: q, pham_vi: nhom }); n++; }
     }
   }
   return out;

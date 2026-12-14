@@ -10,11 +10,18 @@ const page = (body) => `<html><head><title>t</title></head><body>${body}</body><
 const anleDetail = (so, ten, ngay, nguon, trangThai, linhVuc) => page(`
 <div class="menu">Lĩnh vực<br>Hình sự<br>Hành chính<br>Dân sự</div>
 <h2>${so}</h2><p>${ten}</p>
-<table><tr><td>Số án lệ</td><td>${so}</td></tr><tr><td>Tên án lệ</td><td>${ten}</td></tr>
-<tr><td>Ngày thông qua</td><td>${ngay}</td></tr><tr><td>Ngày công bố</td><td>${ngay}</td></tr>
+<table><tr><td>Số &aacute;n lệ</td><td>${so}</td></tr><tr><td>T&ecirc;n &aacute;n lệ</td><td>${ten}</td></tr>
+<tr><td>Ng&agrave;y th&ocirc;ng qua</td><td>${ngay}</td></tr><tr><td>Ngày công bố</td><td>${ngay}</td></tr>
 <tr><td>Quyết định công bố</td><td>Quyết định KIỂM THỬ về việc công bố án lệ</td></tr><tr><td>Ngày áp dụng</td><td>${ngay}</td></tr>
-<tr><td>Nguồn án lệ</td><td>${nguon}</td></tr><tr><td>Trạng thái</td><td>${trangThai}</td></tr><tr><td>Lĩnh vực</td><td>${linhVuc}</td></tr></table>
+<tr><td>Nguồn &aacute;n lệ</td><td>${nguon}</td></tr><tr><td>Trạng th&aacute;i</td><td>${trangThai}</td></tr><tr><td>Lĩnh vực</td><td>${linhVuc}</td></tr></table>
 <iframe class="viewpdf" src="/webcenter/pdfview?dDocName=X"></iframe>`);
+/** Trang vbpl.vn dạng Next.js: thuộc tính và toàn văn nằm trong dữ liệu self.__next_f. */
+const vbplPage = (doc, content, related = []) => {
+  const html = `<html><body>${content}</body></html>`;
+  const len = Buffer.byteLength(html, 'utf8').toString(16);
+  const payload = `26:T${len},${html}5:["$","$L25",null,{"initialDoc":${JSON.stringify({ ...doc, documentContent: { id: doc.id, content: '$26' } })},"related":${JSON.stringify(related.map((r) => `/van-ban/chi-tiet/${r}`))}}]\n`;
+  return `<html><body><div>Đang tải dữ liệu...</div><script>self.__next_f.push([1,${JSON.stringify(payload).replace(/</g, '\\u003c')}])</script></body></html>`;
+};
 const LIST = (h, p = 0) => `${A}/webcenter/portal/anle/anle?selectedPage=${p}&docType=AnLe&mucHienThi=9009&hieuLuc=${h}`;
 
 export const PAGES: Record<string, { status: number; text: string; pdf?: string }> = {
@@ -34,7 +41,7 @@ export const PAGES: Record<string, { status: number; text: string; pdf?: string 
   [`${A}/webcenter/ShowProperty?nodeId=/UCMServer/KT002`]: { status: 200, text: '', pdf: 'anle-KT002.pdf' },
   [`${A}/webcenter/portal/anle/chitietanle?dDocName=KT003`]: { status: 200, text: page('<p>Trang KIỂM THỬ không có số hiệu</p>') },
 
-  [`${C}/0tat1cvn/ban-an-quyet-dinh`]: { status: 200, text: page(`<a href="/2ta900001t1cvn/chi-tiet-ban-an">BA1</a><a href="/2ta900002t1cvn/chi-tiet-ban-an">BA2</a><a href="/2ta900003t1cvn/chi-tiet-ban-an">BA3</a>`) },
+  [`${C}/0tat1cvn/ban-an-quyet-dinh`]: { status: 200, text: page(`<a href="/2ta900001t1cvn/chi-tiet-ban-an">BA1</a><a href="/2ta900002t1cvn/chi-tiet-ban-an">BA2</a><a href="/2ta900003t1cvn/chi-tiet-ban-an">BA3</a><a href="/2ta900004t1cvn/chi-tiet-ban-an">BA4</a>`) },
   [`${C}/`]: { status: 200, text: page('') },
   [`${C}/2ta900001t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 501/2099/DS-PT</h2><div>Tên bản án: Tranh chấp KIỂM THỬ hợp đồng vay tài sản</div>
     <div>Cấp xét xử: Phúc thẩm</div><div>Loại vụ/việc: Dân sự</div><div>Tòa án xét xử: TAND tỉnh Kiểm Thử</div><div>Ngày tuyên án: 05/06/2099</div><div>Áp dụng án lệ: Không</div>
@@ -46,14 +53,23 @@ export const PAGES: Record<string, { status: number; text: string; pdf?: string 
     <div>Thông tin về vụ/việc: Bị cáo KIỂM THỬ lén lút chiếm đoạt tài sản, bị truy tố theo Điều 173 Bộ luật Hình sự năm 2015.</div>
     <iframe id="iframe_pub" src="/Resources/pdfjs/web/viewer.html?file=%2F3ta900002t1cvn/"></iframe>`) },
   [`${C}/3ta900002t1cvn/`]: { status: 200, text: '', pdf: 'banan-900002.pdf' },
+  [`${C}/2ta900004t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 504/2099/HS-PT</h2><div>Tên bản án: KIỂM THỬ tội cố ý gây thương tích</div>
+    <div>Cấp xét xử: Phúc thẩm</div><div>Loại vụ/việc: Hình sự</div><div>Tòa án xét xử: TAND tỉnh Kiểm Thử</div><div>Ngày tuyên án: 09/09/2099</div>
+    <div>Thông tin về vụ/việc: Bị cáo KIỂM THỬ dùng hung khí gây thương tích cho bị hại, bị truy tố theo Điều 134 Bộ luật Hình sự năm 2015.</div>
+    <iframe id="iframe_pub" src="/Resources/pdfjs/web/viewer.html?file=%2F3ta900004t1cvn/"></iframe>`) },
+  [`${C}/3ta900004t1cvn/`]: { status: 200, text: '', pdf: 'banan-900004.pdf' },
   [`${C}/2ta900003t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 503/2099/HC-ST</h2><div>Loại vụ/việc: Hành chính</div><div>Tòa án xét xử: TAND KIỂM THỬ</div>`) },
 
-  [`${V}/pages/vbpq-timkiem.aspx?type=0&s=1&SearchIn=Title,Title1&Keyword=${encodeURIComponent('Bộ luật Dân sự')}`]: { status: 200, text: page(`<a href="/TW/Pages/vbpq-toanvan.aspx?ItemID=990001">Bộ luật Dân sự năm 2015 (KIỂM THỬ)</a>`) },
-  [`${V}/pages/vbpq-timkiem.aspx?type=0&s=1&SearchIn=Title,Title1&Keyword=${encodeURIComponent('Bộ luật Hình sự')}`]: { status: 200, text: page(`<a href="/TW/Pages/vbpq-toanvan.aspx?ItemID=990002">Bộ luật Hình sự năm 2015 (KIỂM THỬ)</a>`) },
-  [`${V}/TW/Pages/vbpq-thuoctinh.aspx?ItemID=990001`]: { status: 200, text: page(`<h1>Bộ luật Dân sự năm 2015 (KIỂM THỬ)</h1><table><tr><td>Số ký hiệu</td><td>91/2099/QH99</td></tr><tr><td>Ngày ban hành</td><td>24/11/2099</td></tr><tr><td>Ngày có hiệu lực</td><td>01/01/2099</td></tr><tr><td>Tình trạng hiệu lực</td><td>Còn hiệu lực</td></tr></table>`) },
-  [`${V}/TW/Pages/vbpq-thuoctinh.aspx?ItemID=990002`]: { status: 200, text: page(`<h1>Bộ luật Hình sự năm 2015 (KIỂM THỬ)</h1><table><tr><td>Số ký hiệu</td><td>92/2099/QH99</td></tr><tr><td>Ngày ban hành</td><td>27/11/2099</td></tr><tr><td>Tình trạng hiệu lực</td><td>Hết hiệu lực một phần</td></tr></table>`) },
-  [`${V}/TW/Pages/vbpq-toanvan.aspx?ItemID=990001`]: { status: 200, text: page(`<p>Điều 328. Đặt cọc KIỂM THỬ</p><p>1. Đặt cọc KIỂM THỬ là việc một bên giao cho bên kia một khoản tiền để bảo đảm giao kết hợp đồng.</p><p>Điều 463. Hợp đồng vay tài sản KIỂM THỬ</p><p>Hợp đồng vay tài sản KIỂM THỬ là sự thỏa thuận giữa các bên.</p>`) },
-  [`${V}/TW/Pages/vbpq-toanvan.aspx?ItemID=990002`]: { status: 200, text: page(`<p>Điều 134. Tội cố ý gây thương tích KIỂM THỬ</p><p>1. Người nào cố ý gây thương tích KIỂM THỬ cho người khác dùng hung khí nguy hiểm thì bị phạt tù.</p><p>Điều 173. Tội trộm cắp tài sản KIỂM THỬ</p><p>1. Người nào trộm cắp tài sản KIỂM THỬ của người khác thì bị phạt tù.</p>`) },
+  [`${V}/sitemap.xml`]: { status: 200, text: `<?xml version="1.0"?><sitemapindex><sitemap><loc>${V}/sitemap/0.xml</loc></sitemap><sitemap><loc>${V}/sitemap/1.xml</loc></sitemap></sitemapindex>` },
+  [`${V}/sitemap/0.xml`]: { status: 200, text: `<urlset><url><loc>${V}/</loc></url></urlset>` },
+  [`${V}/sitemap/1.xml`]: { status: 200, text: `<urlset><url><loc>${V}/van-ban/chi-tiet/bo-luat-hinh-su-so-92-2015-qh13--990002</loc></url><url><loc>${V}/van-ban/chi-tiet/bo-luat-to-tung-dan-su-so-94-2015-qh13--990004</loc></url></urlset>` },
+  // Bộ luật Dân sự KIỂM THỬ không có trong sơ đồ trang: tìm qua liên kết văn bản liên quan trên trang Bộ luật Tố tụng dân sự.
+  [`${V}/van-ban/chi-tiet/bo-luat-to-tung-dan-su-so-94-2015-qh13--990004`]: { status: 200, text: vbplPage({ id: '990004', docNum: '94/2015/QH13', title: 'Bộ luật Tố tụng dân sự KIỂM THỬ số 94/2015/QH13', docType: { name: 'Bộ luật' }, issueDate: '2015-11-25T00:00:00', effFrom: '2099-07-01T00:00:00', effStatus: { name: 'Còn hiệu lực' }, agencyName: 'Quốc hội' },
+    '<p class="prov-article"><strong>Điều 308. Thẩm quyền của Hội đồng xét xử phúc thẩm KIỂM THỬ</strong></p><p>Hội đồng xét xử phúc thẩm KIỂM THỬ có quyền giữ nguyên bản án sơ thẩm.</p><p class="prov-article"><strong>Điều 343. Thẩm quyền của Hội đồng giám đốc thẩm KIỂM THỬ</strong></p><p>Hội đồng giám đốc thẩm KIỂM THỬ có quyền hủy bản án.</p>', ['bo-luat-dan-su-so-91-2015-qh13--990001']) },
+  [`${V}/van-ban/chi-tiet/bo-luat-dan-su-so-91-2015-qh13--990001`]: { status: 200, text: vbplPage({ id: '990001', docNum: '91/2015/QH13', title: 'Bộ luật Dân sự KIỂM THỬ số 91/2015/QH13', docType: { name: 'Bộ luật' }, issueDate: '2015-11-24T00:00:00', effFrom: '2099-01-01T00:00:00', effStatus: { name: 'Còn hiệu lực' }, agencyName: 'Quốc hội' },
+    '<p class="prov-article"><strong>Điều 328. Đặt cọc KIỂM THỬ</strong></p><p>1. Đặt cọc KIỂM THỬ là việc một bên giao cho bên kia một khoản tiền để bảo đảm giao kết hợp đồng.</p><p class="prov-article"><strong>Điều 463. Hợp đồng vay tài sản KIỂM THỬ</strong></p><p>Hợp đồng vay tài sản KIỂM THỬ là sự thỏa thuận giữa các bên.</p>') },
+  [`${V}/van-ban/chi-tiet/bo-luat-hinh-su-so-92-2015-qh13--990002`]: { status: 200, text: vbplPage({ id: '990002', docNum: '92/2015/QH13', title: 'Bộ luật Hình sự KIỂM THỬ số 92/2015/QH13', docType: { name: 'Bộ luật' }, issueDate: '2015-11-27T00:00:00', effFrom: '2099-01-01T00:00:00', effStatus: { name: 'Hết hiệu lực một phần' }, agencyName: 'Quốc hội' },
+    '<p class="prov-article"><strong>Điều 134. Tội cố ý gây thương tích KIỂM THỬ</strong></p><p>1. Người nào cố ý gây thương tích KIỂM THỬ cho người khác dùng hung khí nguy hiểm thì bị phạt tù.</p><p class="prov-article"><strong>Điều 173. Tội trộm cắp tài sản KIỂM THỬ</strong></p><p>1. Người nào trộm cắp tài sản KIỂM THỬ của người khác thì bị phạt tù.</p>') },
   [`${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3`]: { status: 200, text: page(`<table><tr><td><a href="/?pageid=27160&docid=99001">93/2099/QH99</a></td><td>01/01/2099</td><td><a href="/?pageid=27160&docid=99001">Luật KIỂM THỬ số 1</a></td></tr></table>`) },
 };
 

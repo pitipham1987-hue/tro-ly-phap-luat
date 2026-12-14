@@ -1,12 +1,14 @@
 // Xử lý chữ tiếng Việt: chuẩn hóa, bỏ dấu, tách từ, giải mã HTML.
 
 const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** Thực thể HTML có tên (Latin-1 và dấu câu thường gặp): cổng án lệ dùng dạng &aacute; &ograve; ... (phân biệt hoa thường). */
+const NAMED: Record<string, number> = { AElig: 198, Aacute: 193, Acirc: 194, Agrave: 192, Aring: 197, Atilde: 195, Auml: 196, Ccedil: 199, ETH: 208, Eacute: 201, Ecirc: 202, Egrave: 200, Euml: 203, Iacute: 205, Icirc: 206, Igrave: 204, Iuml: 207, Ntilde: 209, OElig: 338, Oacute: 211, Ocirc: 212, Ograve: 210, Oslash: 216, Otilde: 213, Ouml: 214, Scaron: 352, THORN: 222, Uacute: 218, Ucirc: 219, Ugrave: 217, Uuml: 220, Yacute: 221, Yuml: 376, aacute: 225, acirc: 226, acute: 180, aelig: 230, agrave: 224, aring: 229, atilde: 227, auml: 228, brvbar: 166, bull: 8226, ccedil: 231, cedil: 184, cent: 162, copy: 169, curren: 164, deg: 176, divide: 247, eacute: 233, ecirc: 234, egrave: 232, eth: 240, euml: 235, euro: 8364, frac12: 189, frac14: 188, frac34: 190, hellip: 8230, iacute: 237, icirc: 238, iexcl: 161, igrave: 236, iquest: 191, iuml: 239, laquo: 171, ldquo: 8220, lsquo: 8216, macr: 175, mdash: 8212, micro: 181, middot: 183, nbsp: 160, ndash: 8211, not: 172, ntilde: 241, oacute: 243, ocirc: 244, oelig: 339, ograve: 242, ordf: 170, ordm: 186, oslash: 248, otilde: 245, ouml: 246, para: 182, plusmn: 177, pound: 163, raquo: 187, rdquo: 8221, reg: 174, rsquo: 8217, scaron: 353, sect: 167, shy: 173, sup1: 185, sup2: 178, sup3: 179, szlig: 223, thorn: 254, times: 215, trade: 8482, uacute: 250, ucirc: 251, ugrave: 249, uml: 168, uuml: 252, yacute: 253, yen: 165, yuml: 255 };
 
 export function decodeEntities(s: string): string {
   return String(s || '')
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&([a-z]+);/gi, (m, n) => ENT[n.toLowerCase()] ?? m);
+    .replace(/&([a-z]+[0-9]*);/gi, (m, n) => ENT[n.toLowerCase()] ?? (NAMED[n] !== undefined ? String.fromCodePoint(NAMED[n]) : m));
 }
 
 /** HTML -> chữ thuần, giữ xuống dòng ở các thẻ khối. */
