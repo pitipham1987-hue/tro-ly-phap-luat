@@ -1,0 +1,104 @@
+// Kiểm thử đơn vị cho lớp thu thập và lưu trữ (nhóm A, phần chạy được không cần mạng).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { Robots } from '../../src/ingest/robots';
+import { PoliteFetcher, BlockedError, MIN_DELAY_MS, USER_AGENT } from '../../src/ingest/http';
+import { anonymize } from '../../src/ingest/normalize';
+import { normSoHieu, findLawCitations, htmlToText } from '../../src/shared/text';
+import { buildFixtureDb } from '../support/fixture-db';
+import { Retrievers } from '../../src/retrieval/retrievers';
+import { buildAnswer, NOT_FOUND } from '../../src/agent/agent';
+import { PAGES } from '../fixtures/pages';
+
+const WASM = path.join(__dirname, 'sql-wasm.wasm');
+
+test('robots.txt: chặn đúng đường dẫn bị cấm', () => {
+  const r = Robots.parse('User-agent: *\nDisallow: /admin\nAllow: /admin/public\n');
+  assert.equal(r.allowed(USER_AGENT, '/admin/x'), false);
+  assert.equal(r.allowed(USER_AGENT, '/admin/public/a'), true);
+  assert.equal(r.allowed(USER_AGENT, '/ban-an'), true);
+  assert.equal(Robots.disallowAll('5xx').allowed(USER_AGENT, '/'), false);
+});
+
+test('PoliteFetcher: tôn trọng robots, chờ ≥2 giây giữa 2 request cùng nguồn, gửi User-Agent có tên ứng dụng', async () => {
+  const calls: { url: string; ua: string; t: number }[] = [];
+  let clock = 0;
+  const fakeFetch = async (url: string, init: any) => {
+    calls.push({ url, ua: init?.headers?.['User-Agent'] || '', t: clock });
+    const body = url.endsWith('/robots.txt') ? 'User-agent: *\nDisallow: /cam\n' : '<html><body>ok trang</body></html>';
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  const f = new PoliteFetcher({ fetchImpl: fakeFetch as any, sleep: async (ms: number) => { clock += ms; }, now: () => clock } as any);
+  await f.get('https://vbpl.vn/a');
+  await f.get('https://vbpl.vn/b');
+  await assert.rejects(f.get('https://vbpl.vn/cam/x'), BlockedError);
+  const pages = calls.filter((c) => !c.url.endsWith('robots.txt'));
+  assert.equal(pages.length, 2, 'không tải trang bị robots.txt cấm');
+  for (let i = 1; i < calls.length; i++) assert.ok(calls[i].t - calls[i - 1].t >= MIN_DELAY_MS, 'giãn cách tối thiểu 2 giây');
+  assert.ok(calls.every((c) => c.ua === USER_AGENT && /TroLyPhapLuat/.test(c.ua)));
+});
+
+test('PoliteFetcher: trang CAPTCHA bị coi là chặn, không vượt', async () => {
+  const fakeFetch = async (url: string) => new Response(url.endsWith('robots.txt') ? '' : '<html>Vui lòng nhập mã captcha</html>', { status: 200 });
+  const f = new PoliteFetcher({ fetchImpl: fakeFetch as any, sleep: async () => {} } as any);
+  await assert.rejects(f.get('https://congbobanan.toaan.gov.vn/x'), BlockedError);
+});
+
+test('ẩn danh: che họ tên, số giấy tờ, địa chỉ cụ thể', () => {
+  const s = anonymize('Ông Nguyễn Văn An, sinh năm 1980, CCCD số 001080012345, trú tại số 12 đường Lê Lợi; điện thoại 0912345678.').text;
+  assert.ok(!/Nguyễn Văn An|001080012345|0912345678|số 12 đường Lê Lợi/.test(s), s);
+  assert.match(s, /\[đã che\]/);
+  assert.equal(anonymize('Bị cáo Nguyễn Văn A').text, 'Bị cáo Nguyễn Văn A', 'giữ nguyên mức ẩn danh của bản công bố');
+});
+
+test('chuẩn hóa số hiệu và trích dẫn điều luật', () => {
+  assert.equal(normSoHieu('Án lệ số 06/2016/AL').toLowerCase(), normSoHieu('án lệ  số 06/2016/al').toLowerCase());
+  const c = findLawCitations('áp dụng Điều 328 Bộ luật Dân sự năm 2015 và Điều 134 Bộ luật Hình sự năm 2015');
+  assert.deepEqual(c, ['Điều 328 Bộ luật Dân sự năm 2015', 'Điều 134 Bộ luật Hình sự năm 2015']);
+  assert.match(htmlToText('<p>a</p><p>b &amp; c</p>'), /a\n+b & c/);
+});
+
+test('thu thập: bản ghi thiếu số hiệu bị loại có lý do, mọi bản ghi có nguon_url', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const loai = db.all('SELECT ly_do FROM ban_ghi_loai').map((r) => r.ly_do);
+  assert.ok(loai.some((x) => /Thiếu số hiệu/.test(x)));
+  for (const t of ['vu_an', 'van_ban', 'dieu_luat']) assert.equal(db.get(`SELECT COUNT(*) n FROM ${t} WHERE nguon_url IS NULL OR nguon_url=''`)!.n, 0, t);
+  for (const t of ['vu_an', 'van_ban', 'dieu_luat']) assert.equal(db.get(`SELECT COUNT(*) n FROM ${t} WHERE hash_noi_dung IS NULL OR ngay_thu_thap IS NULL OR ngay_cap_nhat IS NULL`)!.n, 0, t);
+  const thieu = db.get("SELECT truong_thieu FROM van_ban WHERE nguon='vanbanchinhphu'")!;
+  assert.match(thieu.truong_thieu, /Tình trạng hiệu lực/, 'trường không bóc tách được để trống và được đánh dấu');
+});
+
+test('thu thập tăng dần: chạy 2 lần không tạo bản ghi trùng; nội dung đổi thì cập nhật', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const count = () => ['vu_an', 'van_ban', 'dieu_luat'].map((t) => db.get(`SELECT COUNT(*) n FROM ${t}`)!.n);
+  const before = count();
+  const { runIngest } = await import('../../src/ingest/runner');
+  const { fakeFetcher } = await import('../fixtures/pages');
+  const s2 = await runIngest(db, { trigger: 'kiem_thu', fetcher: fakeFetcher() as any, sleep: async () => {}, full: true });
+  assert.deepEqual(count(), before);
+  assert.equal(s2.stats.reduce((a, s) => a + s.moi + s.cap_nhat, 0), 0);
+  const changed = { ...PAGES };
+  const k = 'https://congbobanan.toaan.gov.vn/2ta900001t1cvn/chi-tiet-ban-an';
+  changed[k] = { status: 200, text: PAGES[k].text.replace('giữ nguyên bản án sơ thẩm', 'sửa bản án sơ thẩm') };
+  const s3 = await runIngest(db, { trigger: 'kiem_thu', fetcher: fakeFetcher(changed) as any, sleep: async () => {}, full: true });
+  assert.deepEqual(count(), before);
+  assert.equal(s3.stats.find((s) => s.nguon === 'congbobanan')!.cap_nhat, 1);
+});
+
+test('agent: trả lời có căn cứ, lọc phạm vi, không tìm thấy thì báo đúng câu', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const rt = new Retrievers(db); rt.rebuild();
+  const a = buildAnswer(rt, 'tranh chấp đặt cọc mua bán nhà bị phạt cọc', 'tat_ca');
+  assert.equal(a.found, true);
+  assert.ok(a.vu_an.some((v) => /91\/2099\/AL/.test(v.so_hieu)));
+  assert.ok(a.luat.some((l) => l.dieu === 'Điều 328'));
+  const b = buildAnswer(rt, 'tội cố ý gây thương tích dùng hung khí nguy hiểm', 'dan_su');
+  assert.ok(b.vu_an.every((v) => v.nhom === 'dan_su'));
+  const c = buildAnswer(rt, 'quy trình cấp phép phóng vệ tinh địa tĩnh', 'tat_ca');
+  assert.equal(c.found, false);
+  assert.equal(c.markdown, NOT_FOUND);
+  const d = buildAnswer(rt, 'trộm cắp tài sản xe máy', 'hinh_su');
+  const l173 = d.luat.find((l) => l.dieu === 'Điều 173');
+  assert.ok(l173 && l173.canh_bao_hieu_luc, 'cảnh báo văn bản hết hiệu lực một phần');
+});

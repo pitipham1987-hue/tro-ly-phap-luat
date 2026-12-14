@@ -1,0 +1,16 @@
+# Thăm dò 4 nguồn từ máy Windows tại Việt Nam: lưu HTML thô để kiểm tra bộ bóc tách. Không tạo seed.
+name: Tham do nguon
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: [self-hosted, windows, vn]
+    timeout-minutes: 60
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run build
+      - run: node dist/seed-cli.js --probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe, path: probe/, retention-days: 7 }

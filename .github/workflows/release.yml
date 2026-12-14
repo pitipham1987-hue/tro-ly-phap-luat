@@ -1,0 +1,86 @@
+# Tạo seed (hoặc dùng lại seed đã lưu trên máy), chạy toàn bộ kiểm thử A/B/C, build bộ cài .exe.
+name: Build va kiem thu
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'tao_moi = thu thập lại seed; dung_lai = dùng seed đã lưu trên máy'
+        type: choice
+        options: [dung_lai, tao_moi]
+        default: dung_lai
+      install_test:
+        description: 'Chạy kiểm thử cài đặt/gỡ (nhóm C)'
+        type: boolean
+        default: true
+jobs:
+  build:
+    runs-on: [self-hosted, windows, vn]
+    timeout-minutes: 180
+    defaults: { run: { shell: powershell } }
+    env:
+      SEED_CACHE: ${{ github.workspace }}\..\..\tlpl-seed-cache
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - name: Kiểm thử đơn vị
+        run: npm run test:unit
+      - name: Tạo hoặc nạp seed
+        run: |
+          New-Item -ItemType Directory -Force $env:SEED_CACHE | Out-Null
+          $cached = Join-Path $env:SEED_CACHE 'seed.sqlite'
+          if ('${{ inputs.seed }}' -eq 'tao_moi' -or -not (Test-Path $cached)) {
+            node dist/seed-cli.js
+            if ($LASTEXITCODE -ne 0) { throw "Tạo seed thất bại hoặc chưa đạt chỉ tiêu (exit $LASTEXITCODE)" }
+            Copy-Item seed\seed.sqlite, seed\seed-stats.json $env:SEED_CACHE -Force
+          } else {
+            New-Item -ItemType Directory -Force seed | Out-Null
+            Copy-Item (Join-Path $env:SEED_CACHE '*') seed\ -Force
+          }
+      - name: Kiểm thử A - chạy cập nhật 2 lần không trùng, link nguồn khớp
+        run: |
+          Copy-Item seed\seed.sqlite seed\seed.before-update.sqlite -Force
+          node dist/seed-cli.js --update; Copy-Item seed\update-stats.json seed\update-1.json -Force
+          node dist/seed-cli.js --update; Copy-Item seed\update-stats.json seed\update-2.json -Force
+          $u2 = Get-Content seed\update-2.json -Raw | ConvertFrom-Json
+          $moi2 = ($u2.lan_chay.stats | Measure-Object -Property moi -Sum).Sum
+          if ($u2.trung_lap -ne 0) { throw "Có bản ghi trùng: $($u2.trung_lap)" }
+          if ($moi2 -ne 0) { throw "Lần cập nhật thứ 2 vẫn thêm $moi2 bản ghi mới" }
+          node dist/seed-cli.js --check-links
+          if ($LASTEXITCODE -ne 0) { throw 'Link nguồn không khớp số hiệu/tên' }
+          # Seed đóng gói là bản trước khi chạy thử cập nhật
+          Move-Item seed\seed.before-update.sqlite seed\seed.sqlite -Force
+      - name: Build bộ cài
+        run: |
+          npm run dist
+          $exe = Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1
+          (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $exe.Name | Set-Content -Encoding ascii "$($exe.FullName).sha256"
+          Get-Content "$($exe.FullName).sha256"
+      - name: Kiểm thử B - Playwright trên bản đóng gói
+        env:
+          TLPL_E2E_DB: ${{ github.workspace }}\seed\seed.sqlite
+          TLPL_E2E_EXE: ${{ github.workspace }}\release\win-unpacked\TroLyPhapLuat.exe
+        run: npx playwright test
+      - name: Kiểm thử C - cài, cài đè, gỡ
+        if: ${{ inputs.install_test }}
+        run: |
+          $exe = (Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1).FullName
+          powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Kiểm thử cài đặt có mục lỗi' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bao-cao
+          retention-days: 14
+          path: |
+            test-results/
+            seed/*.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: bo-cai
+          retention-days: 30
+          path: |
+            release/TroLyPhapLuat-Setup-*.exe
+            release/TroLyPhapLuat-Setup-*.exe.sha256

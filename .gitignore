@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+probe/
+test-results/
+tests/.build/
+seed/*.bak
+seed/*.sqlite
+seed/*.json
+*.log

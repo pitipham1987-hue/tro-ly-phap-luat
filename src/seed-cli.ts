@@ -1,0 +1,78 @@
+// Tạo gói seed: chạy thu thập một lần, ghi seed/seed.sqlite và seed/seed-stats.json.
+//   node dist/seed-cli.js            -> tạo seed
+//   node dist/seed-cli.js --probe    -> chỉ thăm dò, lưu HTML thô vào probe/ để kiểm tra bộ bóc tách
+//   node dist/seed-cli.js --update   -> chạy tăng dần trên seed hiện có (kiểm tra chống trùng)
+import fs from 'node:fs';
+import path from 'node:path';
+import { Db } from './main/db';
+import { runIngest } from './ingest/runner';
+import { dashboard } from './main/queries';
+import { PoliteFetcher } from './ingest/http';
+import { htmlToText, stripDiacritics } from './shared/text';
+
+const ROOT = path.join(__dirname, '..');
+const args = process.argv.slice(2);
+const probe = args.includes('--probe');
+const update = args.includes('--update');
+const outDir = path.join(ROOT, 'seed');
+const seedFile = path.join(outDir, 'seed.sqlite');
+const probeDir = path.join(ROOT, 'probe');
+const MIN_CASES = 30; const MIN_ARTICLES = 50;
+
+/** Kiểm thử A: lấy ngẫu nhiên 5 bản ghi, mở link nguồn, đối chiếu số hiệu và tên có trên trang. */
+async function checkLinks() {
+  const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
+  const rows = db.all(`SELECT * FROM (SELECT 'vu_an' bang, so_hieu, ten, nguon_url FROM vu_an UNION ALL
+    SELECT 'dieu_luat', so_hieu_van_ban, dieu || '. ' || coalesce(tieu_de,''), nguon_url FROM dieu_luat) ORDER BY random() LIMIT 5`);
+  const f = new PoliteFetcher({ log: (m) => console.log(m) });
+  const flat = (x: string) => stripDiacritics(String(x || '')).toLowerCase().replace(/\s+/g, ' ');
+  const out: any[] = [];
+  for (const r of rows) {
+    let ok = false; let note = '';
+    try {
+      const page = flat(htmlToText((await f.get(r.nguon_url)).text));
+      const so = flat(r.so_hieu).match(/\d+\/\d{4}\/[a-z0-9-]+|\d+\/\d{4}/)?.[0] || flat(r.so_hieu);
+      const tenOk = flat(r.ten).split(' ').filter((w) => w.length > 3).slice(0, 6).filter((w) => page.includes(w)).length >= 3;
+      ok = page.includes(so) && tenOk; note = `so_hieu ${page.includes(so) ? 'khớp' : 'KHÔNG khớp'}, tên ${tenOk ? 'khớp' : 'KHÔNG khớp'}`;
+    } catch (e: any) { note = 'Lỗi tải: ' + (e?.message || e); }
+    out.push({ ...r, ok, note });
+  }
+  fs.writeFileSync(path.join(outDir, 'link-check.json'), JSON.stringify(out, null, 2));
+  console.log(JSON.stringify(out, null, 2));
+  db.close();
+  if (out.some((x) => !x.ok)) process.exitCode = 3;
+}
+
+async function main() {
+  if (args.includes('--check-links')) return checkLinks();
+  fs.mkdirSync(outDir, { recursive: true });
+  if (probe) fs.mkdirSync(probeDir, { recursive: true });
+  if (!update && !probe && fs.existsSync(seedFile)) fs.renameSync(seedFile, seedFile + '.bak');
+  const db = await Db.open(probe ? null : seedFile, path.join(__dirname, 'sql-wasm.wasm'));
+  const log = (m: string) => console.log(new Date().toISOString().slice(11, 19), m);
+  const sum = await runIngest(db, {
+    trigger: probe ? 'tham_do' : update ? 'kiem_tra_tang_dan' : 'tao_seed',
+    maxCases: probe ? 3 : Number(process.env.SEED_MAX_CASES || 45),
+    maxListPages: probe ? 2 : Number(process.env.SEED_MAX_LIST_PAGES || 6),
+    full: !update,
+    log,
+    saveRaw: probe ? (name, body) => fs.writeFileSync(path.join(probeDir, name), body) : undefined,
+  });
+  const d = dashboard(db);
+  const byNguon = db.all('SELECT nguon, COUNT(*) n FROM vu_an GROUP BY nguon').concat(db.all("SELECT nguon || ' (điều luật)' AS nguon, COUNT(*) n FROM dieu_luat GROUP BY nguon"), db.all("SELECT nguon || ' (văn bản)' AS nguon, COUNT(*) n FROM van_ban GROUP BY nguon"));
+  const rejected = db.all('SELECT nguon, ly_do, COUNT(*) n FROM ban_ghi_loai GROUP BY nguon, ly_do ORDER BY n DESC');
+  const dup = db.all('SELECT so_hieu_chuan, nguon, COUNT(*) n FROM vu_an GROUP BY so_hieu_chuan, nguon HAVING n>1');
+  const noUrl = Number(db.get("SELECT (SELECT COUNT(*) FROM vu_an WHERE nguon_url='') + (SELECT COUNT(*) FROM dieu_luat WHERE nguon_url='') + (SELECT COUNT(*) FROM van_ban WHERE nguon_url='') AS n")!.n);
+  const stats = { tao_luc: new Date().toISOString(), lan_chay: sum, kpi: d.kpi, theo_nguon: byNguon, bi_loai: rejected, trung_lap: dup.length, thieu_link_nguon: noUrl,
+    dat_chi_tieu: { vu_an: d.kpi.tong_vu_an >= MIN_CASES, dieu_luat: d.kpi.tong_dieu_luat >= MIN_ARTICLES } };
+  if (!probe) {
+    if (!update) db.setMeta('seed_tao_luc', stats.tao_luc);
+    db.run("UPDATE lan_chay SET trang_thai='seed' WHERE kich_hoat='tao_seed' AND trang_thai='xong'");
+    db.flushNow();
+    fs.writeFileSync(path.join(outDir, update ? 'update-stats.json' : 'seed-stats.json'), JSON.stringify(stats, null, 2));
+  } else fs.writeFileSync(path.join(probeDir, 'probe-stats.json'), JSON.stringify(stats, null, 2));
+  console.log(JSON.stringify(stats, null, 2));
+  db.close();
+  if (!probe && !update && (!stats.dat_chi_tieu.vu_an || !stats.dat_chi_tieu.dieu_luat)) { console.error('CHƯA ĐẠT CHỈ TIÊU SEED'); process.exitCode = 2; }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

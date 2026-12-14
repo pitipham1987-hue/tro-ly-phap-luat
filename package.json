@@ -1,0 +1,95 @@
+{
+  "name": "tro-ly-phap-luat",
+  "productName": "Trợ lý Pháp luật & Xét xử",
+  "version": "1.0.0",
+  "description": "Trợ lý hỏi đáp pháp luật và kinh nghiệm xét xử, dữ liệu từ nguồn chính thức của Nhà nước",
+  "author": "Tro Ly Phap Luat",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "seed": "npm run build && node dist/seed-cli.js",
+    "probe": "npm run build && node dist/seed-cli.js --probe",
+    "icon": "python3 scripts/make-icon.py build",
+    "test:unit": "node scripts/build-tests.mjs && node --test tests/.build/unit/*.test.js",
+    "test:e2e": "npm run build && playwright test",
+    "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "test:build": "node scripts/build-tests.mjs",
+    "predist": "node scripts/check-seed.mjs"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "^1.3.0",
+    "sql.js": "1.12.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1",
+    "@types/node": "^22.20.8",
+    "@types/sql.js": "^1.16.1",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.9.3"
+  },
+  "build": {
+    "appId": "vn.trolyphapluat.app",
+    "productName": "Trợ lý Pháp luật & Xét xử",
+    "executableName": "TroLyPhapLuat",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "seed/seed.sqlite",
+        "to": "seed/seed.sqlite"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "build/icon.ico"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "build/icon.png"
+      }
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "TroLyPhapLuat-Setup-${version}.exe",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Trợ lý Pháp luật & Xét xử",
+      "uninstallDisplayName": "Trợ lý Pháp luật & Xét xử",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false,
+      "language": "1066",
+      "unicode": true
+    }
+  }
+}

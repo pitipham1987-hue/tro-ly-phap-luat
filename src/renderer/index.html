@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trợ lý Pháp luật &amp; Xét xử</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><img src="logo.svg" alt="" width="28" height="28"><span>Trợ lý Pháp luật &amp; Xét xử</span></div>
+      <button class="btn-new" id="btn-new" data-nav="chat"><span class="i">＋</span> Cuộc trò chuyện mới</button>
+      <div class="search"><input id="conv-search" type="search" placeholder="Tìm kiếm cuộc trò chuyện" aria-label="Tìm kiếm cuộc trò chuyện"></div>
+      <nav class="nav" aria-label="Điều hướng">
+        <button data-nav="dashboard">📊 Tổng quan</button>
+        <button data-nav="cases">⚖️ Kho vụ án</button>
+        <button data-nav="laws">📘 Kho điều luật</button>
+        <button data-nav="runs">🔄 Trạng thái thu thập</button>
+        <button data-nav="settings">⚙️ Cài đặt</button>
+      </nav>
+      <div class="hist-title">Lịch sử hội thoại</div>
+      <div class="history" id="history"></div>
+      <button class="about-link" data-nav="about">ℹ️ Giới thiệu</button>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="scope" id="scope-wrap">
+          <label for="scope" class="sr">Phạm vi</label>
+          <select id="scope" aria-label="Phạm vi">
+            <option value="tat_ca">Tất cả</option>
+            <option value="dan_su">Dân sự</option>
+            <option value="hinh_su">Hình sự</option>
+          </select>
+        </div>
+        <div class="page-title" id="page-title"></div>
+        <div class="top-right">
+          <span class="ingest-badge" id="ingest-badge" hidden></span>
+          <span class="updated" id="last-updated">Dữ liệu cập nhật lần cuối: …</span>
+          <button class="icon-btn" id="theme-toggle" title="Chuyển giao diện sáng/tối" aria-label="Chuyển giao diện sáng/tối">🌓</button>
+        </div>
+      </header>
+      <section class="view" id="view"></section>
+    </main>
+    <aside class="panel" id="panel" hidden>
+      <div class="panel-head"><strong id="panel-title">Chi tiết</strong><button class="icon-btn" id="panel-close" aria-label="Đóng">✕</button></div>
+      <div class="panel-body" id="panel-body"></div>
+    </aside>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

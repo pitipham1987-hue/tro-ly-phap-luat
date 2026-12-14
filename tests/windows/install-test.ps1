@@ -1,0 +1,65 @@
+# Kiểm thử nhóm C trên Windows: cài không cần admin, lối tắt, dữ liệu ở lần mở đầu, cài đè giữ dữ liệu, gỡ sạch.
+# Chạy: powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe release\TroLyPhapLuat-Setup-1.0.0.exe
+param([Parameter(Mandatory = $true)][string]$Exe, [string]$OutFile = "test-results\install-test.json")
+$ErrorActionPreference = 'Stop'
+$results = [ordered]@{}
+function Check($name, [bool]$ok, $note = '') { $results[$name] = @{ ok = $ok; note = "$note" }; Write-Host ("[{0}] {1} {2}" -f ($(if ($ok) { 'OK' } else { 'LOI' }), $name, $note)) }
+$name = 'Trợ lý Pháp luật & Xét xử'
+$appData = Join-Path $env:APPDATA 'TroLyPhapLuat'
+$dbFile = Join-Path $appData 'tro-ly-phap-luat.sqlite'
+function Find-Uninst { Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'Tr*Ph*p lu*t*' } | Select-Object -First 1 }
+
+# Không động vào dữ liệu thật của anh: nếu đã có bản cài hoặc dữ liệu thì dừng.
+if ((Test-Path $appData) -or (Find-Uninst)) { throw "Máy đã có ứng dụng hoặc thư mục $appData. Gỡ/di chuyển trước khi chạy kiểm thử cài đặt." }
+
+# 1. Không chạy với quyền admin (tiến trình hiện tại không ở mức High integrity)
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Check 'chay_khong_admin' (-not $isAdmin) "IsAdmin=$isAdmin"
+$p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+Check 'cai_dat_exit_0' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
+$u = Find-Uninst
+Check 'co_trong_apps_features' ($null -ne $u) "$($u.DisplayName) $($u.DisplayVersion)"
+$inst = $u.InstallLocation; if (-not $inst) { $inst = Split-Path ($u.UninstallString -replace '"', '' -replace ' /currentuser.*$', '') }
+Check 'cai_theo_nguoi_dung' ($inst -like "$env:LOCALAPPDATA*") $inst
+$appExe = Join-Path $inst 'TroLyPhapLuat.exe'
+Check 'file_exe_ton_tai' (Test-Path $appExe) $appExe
+
+# 2. Lối tắt Start Menu và Desktop trỏ đúng file
+$sh = New-Object -ComObject WScript.Shell
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
+$start = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
+foreach ($l in @(@('loi_tat_desktop', $desk), @('loi_tat_start_menu', $start))) {
+  $ok = (Test-Path $l[1]) -and ($sh.CreateShortcut($l[1]).TargetPath -ieq $appExe)
+  Check $l[0] $ok $l[1]
+}
+
+# 3. Lần mở đầu: nạp seed vào %APPDATA%, giao diện hiện dữ liệu (Playwright mở chính file đã cài)
+$env:TLPL_E2E_INSTALLED = $appExe
+npx playwright test --config playwright.windows.config.ts --reporter=list
+Check 'mo_lan_dau_co_du_lieu' ($LASTEXITCODE -eq 0) "playwright exit=$LASTEXITCODE"
+Check 'du_lieu_o_appdata' (Test-Path $dbFile) $dbFile
+Check 'khong_co_du_lieu_trong_thu_muc_cai' (-not (Get-ChildItem $inst -Recurse -Filter '*.sqlite' | Where-Object { $_.FullName -notlike '*resources\seed\seed.sqlite' })) $inst
+
+# 4. Cài đè (cùng bộ cài, mô phỏng nâng cấp): dữ liệu và cài đặt giữ nguyên
+$before = (Get-FileHash $dbFile).Hash
+$p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+Check 'cai_de_exit_0' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
+$env:TLPL_E2E_EXPECT_MARKER = '1'
+npx playwright test --config playwright.windows.config.ts --reporter=list
+Check 'cai_de_giu_du_lieu_va_cai_dat' ($LASTEXITCODE -eq 0 -and (Test-Path $dbFile)) "hash truoc=$before"
+Remove-Item Env:TLPL_E2E_EXPECT_MARKER
+
+# 5. Gỡ cài đặt sạch (gỡ im lặng kèm /XOADULIEU = trả lời "Có" khi được hỏi xóa dữ liệu)
+$un = Join-Path $inst 'Uninstall Trợ lý Pháp luật & Xét xử.exe'
+if (-not (Test-Path $un)) { $un = (Get-ChildItem $inst -Filter 'Uninstall*.exe' | Select-Object -First 1).FullName }
+$p = Start-Process -FilePath $un -ArgumentList '/S', '/XOADULIEU' -PassThru -Wait
+Start-Sleep -Seconds 5
+Check 'go_exit_0' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
+Check 'go_xoa_thu_muc_cai' (-not (Test-Path $appExe)) $inst
+Check 'go_xoa_loi_tat' (-not (Test-Path $desk) -and -not (Test-Path $start)) ''
+Check 'go_xoa_khoi_apps_features' ($null -eq (Find-Uninst)) ''
+Check 'go_xoa_du_lieu_khi_chon_co' (-not (Test-Path $appData)) $appData
+
+New-Item -ItemType Directory -Force (Split-Path $OutFile) | Out-Null
+$results | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 $OutFile
+if ($results.Values | Where-Object { -not $_.ok }) { exit 1 }
