@@ -1,4 +1,6 @@
-import { findLawCitations, splitSentences } from '../../shared/text';
+import { findLawCitations, splitSentences, withOcrTag } from '../../shared/text';
+import { pdfToText } from '../pdf';
+import type { IngestContext } from '../types';
 import type { VuAnInput } from '../../shared/types';
 import { anonymize, ketQuaNhom, nhomFromLoaiAn, sha256 } from '../normalize';
 
@@ -52,4 +54,22 @@ export function ketQuaFrom(quyetDinh: string, max = 600): string {
   const i = q.search(/(?:^|\n|[.;:]\s+)\s*(?:\d+\.\s*)?(?:Tuyên bố|Tuyên|Xử phạt|Chấp nhận|Không chấp nhận|Bác|Hủy|Huỷ|Sửa|Giữ nguyên|Đình chỉ|Công nhận|Buộc|Chấp thuận)/u);
   const from = i >= 0 ? q.slice(i).replace(/^[\n.;:\s]+/, '') : q;
   return firstSentences(from.replace(/\n+/g, ' '), max);
+}
+
+/** Lấy chữ từ PDF: lớp chữ có sẵn trước; nếu là ảnh quét thì nhận dạng (OCR) và báo lại để đánh dấu bản ghi. */
+export async function pdfTextOrOcr(ctx: IngestContext, bytes: Uint8Array, label: string): Promise<{ text: string; ocr: boolean }> {
+  let text = '';
+  try { text = await pdfToText(bytes); } catch (e: any) { ctx.log(`Không đọc được lớp chữ PDF ${label}: ${e?.message || e}`); }
+  if (text.replace(/\s+/g, '').length >= 200 || !ctx.ocr) return { text, ocr: false };
+  ctx.log(`${label}: PDF là ảnh quét, nhận dạng chữ (OCR)`);
+  const o = await ctx.ocr(bytes, label);
+  return o.replace(/\s+/g, '').length >= 200 ? { text: o, ocr: true } : { text, ocr: false };
+}
+
+/** Đánh dấu các phần trích từ toàn văn OCR của vụ án (không phải nguyên văn). */
+export function tagOcrCase(rec: VuAnInput): VuAnInput {
+  rec.noi_dung_an_le = withOcrTag(rec.noi_dung_an_le);
+  rec.nhan_dinh = withOcrTag(rec.nhan_dinh);
+  rec.ket_qua = withOcrTag(rec.ket_qua);
+  return rec;
 }

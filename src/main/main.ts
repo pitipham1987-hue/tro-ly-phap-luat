@@ -7,6 +7,7 @@ import { answerStream } from '../agent/agent';
 import { makeLlm, type LlmConfig, type LlmProvider } from '../agent/llm';
 import { runIngest } from '../ingest/runner';
 import { PoliteFetcher } from '../ingest/http';
+import { createOcr, findOcrLangDir } from '../ingest/ocr';
 import { Retrievers } from '../retrieval/retrievers';
 import type { PhamVi } from '../shared/types';
 import { Db } from './db';
@@ -66,7 +67,9 @@ export function startIngest(trigger: string): Promise<void> {
         return;
       }
       log.info(`Bắt đầu thu thập (${trigger})`);
-      const sum = await runIngest(db, { trigger, fetcher: new PoliteFetcher({ log: (m) => log.info(m), fetchImpl: ((u: any, i: any) => net.fetch(u, i)) as typeof fetch }), log: (m) => log.info(m), onProgress: (m) => send('ingest:status', { running: true, message: m }) });
+      const langDir = findOcrLangDir([path.join(process.resourcesPath || '', 'ocr'), path.join(app.getAppPath(), 'resources', 'ocr')]);
+      const ocrEngine = langDir ? createOcr({ langDir, log: (m) => log.info(m) }) : null;
+      const sum = await runIngest(db, { trigger, ocr: ocrEngine?.ocr, fetcher: new PoliteFetcher({ log: (m) => log.info(m), fetchImpl: ((u: any, i: any) => net.fetch(u, i)) as typeof fetch }), log: (m) => log.info(m), onProgress: (m) => send('ingest:status', { running: true, message: m }) }).finally(() => ocrEngine?.close());
       rt.rebuild();
       suggestionsCache = null;
       db.flushNow();

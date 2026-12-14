@@ -5,10 +5,10 @@ import { Db } from '../../src/main/db';
 import { runIngest } from '../../src/ingest/runner';
 import { fakeFetcher, PAGES } from '../fixtures/pages';
 
-export async function buildFixtureDb(file: string | null, wasm: string, pages = PAGES) {
+export async function buildFixtureDb(file: string | null, wasm: string, pages = PAGES, ocr?: (b: Uint8Array, label?: string) => Promise<string>) {
   const db = await Db.open(file, wasm);
   const f = fakeFetcher(pages);
-  const sum = await runIngest(db, { trigger: 'kiem_thu', fetcher: f as any, sleep: async () => {}, maxCases: 50, maxListPages: 3, full: true });
+  const sum = await runIngest(db, { trigger: 'kiem_thu', fetcher: f as any, sleep: async () => {}, maxCases: 50, maxListPages: 3, full: true, ocr });
   db.setMeta('du_lieu_kiem_thu', '1');
   return { db, sum, hits: f.hits };
 }

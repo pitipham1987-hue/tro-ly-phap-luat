@@ -102,3 +102,47 @@ test('agent: trả lời có căn cứ, lọc phạm vi, không tìm thấy thì
   const l173 = d.luat.find((l) => l.dieu === 'Điều 173');
   assert.ok(l173 && l173.canh_bao_hieu_luc, 'cảnh báo văn bản hết hiệu lực một phần');
 });
+
+test('OCR: PDF ảnh quét được nhận dạng chữ và đánh dấu rõ trên bản ghi, thẻ và câu trả lời', async () => {
+  const { OCR_TAG } = await import('../../src/shared/text');
+  const labels: string[] = [];
+  const fakeOcr = async (_b: Uint8Array, label = '') => {
+    labels.push(label);
+    return /KT002/.test(label) ? ['ÁN LỆ SỐ 92/2099/AL (TÀI LIỆU KIỂM THỬ)', 'Về tội KIỂM THỬ cố ý gây thương tích',
+      'Quy định của pháp luật liên quan đến án lệ:', 'Điều 134 Bộ luật Hình sự năm 2015.',
+      'Nội dung án lệ: Tòa án nhận định bị cáo KIỂM THỬ dùng hung khí nguy hiểm gây thương tích cho người khác nên phải chịu trách nhiệm hình sự về tội cố ý gây thương tích theo Điều 134 Bộ luật Hình sự năm 2015.',
+      'NHẬN ĐỊNH CỦA TÒA ÁN:', '[1] Xét thấy hành vi KIỂM THỬ dùng hung khí nguy hiểm gây thương tích là có thật, có đủ căn cứ kết luận bị cáo phạm tội cố ý gây thương tích.',
+      'QUYẾT ĐỊNH:', 'Hủy bản án hình sự phúc thẩm KIỂM THỬ.'].join('\n') : '';
+  };
+  const { db } = await buildFixtureDb(null, WASM, PAGES, fakeOcr);
+  assert.ok(labels.some((l) => /KT002/.test(l)), 'án lệ ảnh quét được đưa qua OCR');
+  assert.ok(!labels.some((l) => /KT001/.test(l)), 'PDF có lớp chữ thì không OCR');
+  const r = db.get("SELECT * FROM vu_an WHERE so_hieu LIKE '%92/2099/AL%'")!;
+  assert.ok(String(r.noi_dung_an_le).startsWith(OCR_TAG), 'nội dung OCR được đánh dấu');
+  assert.ok(!String(r.truong_thieu).includes('ảnh quét, không bóc được chữ'));
+  const k1 = db.get("SELECT noi_dung_an_le FROM vu_an WHERE so_hieu LIKE '%91/2099/AL%'")!;
+  assert.ok(!String(k1.noi_dung_an_le).includes(OCR_TAG), 'bản có lớp chữ không bị đánh dấu OCR');
+  const rt = new Retrievers(db);
+  const a = buildAnswer(rt, 'dùng hung khí nguy hiểm gây thương tích', 'hinh_su');
+  const card = a.vu_an.find((v) => v.so_hieu.includes('92/2099/AL'))!;
+  assert.ok(card && card.canh_bao_ocr, 'thẻ vụ án có cảnh báo OCR');
+  assert.ok(!card.trich.includes(OCR_TAG));
+  const kn = a.kinh_nghiem.filter((k) => k.so_hieu.includes('92/2099/AL'));
+  assert.ok(kn.length && kn.every((k) => k.ocr && !k.diem.includes(OCR_TAG)));
+  assert.match(a.markdown, /OCR/);
+});
+
+test('OCR thật: nhận dạng tiếng Việt từ trang ảnh quét (cần resources/ocr/vie.traineddata)', async (t) => {
+  const fs = await import('node:fs');
+  const dir = path.join(__dirname, '..', '..', '..', 'resources', 'ocr');
+  if (!fs.existsSync(path.join(dir, 'vie.traineddata'))) return t.skip('chưa có dữ liệu OCR');
+  const { createOcr } = await import('../../src/ingest/ocr');
+  const { splitArticles } = await import('../../src/ingest/adapters/vbpl');
+  const e = createOcr({ langDir: dir });
+  try {
+    const text = await e.ocr(new Uint8Array(fs.readFileSync(path.join(__dirname, '..', '..', 'fixtures', 'scan-blds-kiemthu.pdf'))), 'kiểm thử');
+    assert.match(text, /Điều 328\. Đặt cọc/);
+    assert.match(text, /kim khí quý, đá quý/);
+    assert.deepEqual(splitArticles(text).map((x) => x.dieu), ['Điều 328', 'Điều 329']);
+  } finally { await e.close(); }
+});

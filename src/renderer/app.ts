@@ -54,14 +54,14 @@ function answerHtml(a: any): string {
     <div class="t">${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</div>
     <div class="m">${esc(l.ten_van_ban || 'Văn bản')} · Số hiệu ${esc(l.so_hieu)}</div>
     <div class="m">Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</div>
-    ${l.canh_bao_hieu_luc ? `<div class="w">⚠️ ${esc(l.canh_bao_hieu_luc)}</div>` : ''}</button>`).join('');
+    ${l.canh_bao_hieu_luc ? `<div class="w">⚠️ ${esc(l.canh_bao_hieu_luc)}</div>` : ''}${l.canh_bao_ocr ? `<div class="w">⚠️ ${esc(l.canh_bao_ocr)}</div>` : ''}</button>`).join('');
   const vu = a.vu_an.map((v: any, i: number) => `<button class="card" data-card="vu_an" data-i="${i}" data-so-hieu="${esc(v.so_hieu)}" data-nhom="${esc(v.nhom || '')}">
     <div class="t">${esc(v.so_hieu)}</div>
     <div class="m">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)}</div>
     <div class="m">${esc(v.toa_an)}${v.nam ? ' · ' + v.nam : ''}</div>
-    <div class="m">Kết quả: ${esc(v.ket_qua.length > 140 ? v.ket_qua.slice(0, 140) + '…' : v.ket_qua)}</div></button>`).join('');
+    <div class="m">Kết quả: ${esc(v.ket_qua.length > 140 ? v.ket_qua.slice(0, 140) + '…' : v.ket_qua)}</div>${v.canh_bao_ocr ? `<div class="w">⚠️ ${esc(v.canh_bao_ocr)}</div>` : ''}</button>`).join('');
   const sumMatch = a.che_do === 'llm' ? (a.markdown.split('### Kinh nghiệm xử lý')[1] || '').split('*Các trích dẫn nguyên văn:*')[0] : '';
-  const kn = a.kinh_nghiem.map((k: any, i: number) => `<div class="kn" data-card="kn" data-i="${i}" role="button" tabindex="0">“${esc(k.diem)}” <small>(${esc(k.so_hieu)}, ${esc(k.phan)})</small></div>`).join('');
+  const kn = a.kinh_nghiem.map((k: any, i: number) => `<div class="kn" data-card="kn" data-i="${i}" role="button" tabindex="0">“${esc(k.diem)}” <small>(${esc(k.so_hieu)}, ${esc(k.phan)}${k.ocr ? ', bản nhận dạng chữ OCR' : ''})</small></div>`).join('');
   return `<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>
     <div class="sec"><h4>Vụ án tương tự</h4>${vu ? `<div class="cards">${vu}</div>` : '<div class="notfound">Không tìm thấy vụ án phù hợp trong kho dữ liệu với phạm vi đã chọn.</div>'}</div>
     <div class="sec"><h4>Kinh nghiệm xử lý</h4>${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>`;
@@ -73,15 +73,15 @@ function bindCards(root: HTMLElement, a: any) {
     if (el.dataset.card === 'luat') {
       const l = a.luat[i];
       openPanel('Căn cứ pháp luật', `<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban)} · Số hiệu ${esc(l.so_hieu)}</div>
-        <p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p>${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}
+        <p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p>${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ''}
         <h4>Nguyên văn</h4><div class="quote">${esc(l.trich)}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
     } else if (el.dataset.card === 'vu_an') {
       const v = a.vu_an[i];
-      openPanel('Vụ án tương tự', `<h3>${esc(v.so_hieu)}</h3><div class="hint">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)} · ${esc(v.toa_an)}${v.nam ? ' · ' + v.nam : ''}</div>
+      openPanel('Vụ án tương tự', `<h3>${esc(v.so_hieu)}</h3><div class="hint">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)} · ${esc(v.toa_an)}${v.nam ? ' · ' + v.nam : ''}</div>${v.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(v.canh_bao_ocr)}</p>` : ''}
         <h4>Kết quả</h4><div class="quote">${esc(v.ket_qua)}</div><h4>Nguyên văn trích</h4><div class="quote">${esc(v.trich)}</div><h4>Nguồn</h4>${srcLink(v.nguon_url)}`);
     } else {
       const k = a.kinh_nghiem[i]; const v = a.vu_an.find((x: any) => x.id === k.vu_an_id);
-      openPanel('Kinh nghiệm xử lý', `<h3>${esc(k.so_hieu)}</h3><div class="hint">${esc(k.phan)}</div><h4>Nguyên văn</h4><div class="quote">${esc(k.diem)}</div><h4>Nguồn</h4>${srcLink(v?.nguon_url || '')}`);
+      openPanel('Kinh nghiệm xử lý', `<h3>${esc(k.so_hieu)}</h3><div class="hint">${esc(k.phan)}</div>${k.ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(v?.canh_bao_ocr || 'Bản nhận dạng chữ (OCR) từ ảnh quét, có thể sai chính tả.')}</p>` : ''}<h4>Nguyên văn</h4><div class="quote">${esc(k.diem)}</div><h4>Nguồn</h4>${srcLink(v?.nguon_url || '')}`);
     }
   }));
 }
@@ -186,13 +186,19 @@ async function caseDetail(id: number) {
   const missing = (c.truong_thieu || []).length ? `<p class="hint">Trường chưa bóc tách được (để trống): ${esc(c.truong_thieu.join(', '))}</p>` : '';
   $('#view').innerHTML = `<div class="page detail"><button class="btn" id="back">← Quay lại kho vụ án</button><h2 style="margin-top:14px">${esc(c.so_hieu)}</h2><div>${esc(c.ten)}</div>
     <div class="meta"><div>Loại</div><div>${c.loai_ban_ghi === 'an_le' ? 'Án lệ' : 'Bản án'}</div><div>Loại án</div><div>${esc(c.loai_an || '—')}</div><div>Cấp xét xử</div><div>${esc(c.cap_xet_xu || '—')}</div>
-    <div>Tòa án</div><div>${esc(c.toa_an || '—')}</div><div>Năm</div><div>${c.nam ?? '—'}</div><div>Kết quả</div><div>${esc(c.ket_qua || '—')}</div>
+    <div>Tòa án</div><div>${esc(c.toa_an || '—')}</div><div>Năm</div><div>${c.nam ?? '—'}</div><div>Kết quả</div><div>${esc(stripOcr(c.ket_qua) || '—')}</div>
     <div>Điều luật viện dẫn</div><div>${esc((c.dieu_luat_trich || []).join('; ') || '—')}</div><div>Ngày thu thập</div><div>${fmtTime(c.ngay_thu_thap)}</div><div>Ngày cập nhật</div><div>${fmtTime(c.ngay_cap_nhat)}</div>
-    <div>Link nguồn</div><div>${srcLink(c.nguon_url)}</div></div>${missing}
+    <div>Link nguồn</div><div>${srcLink(c.nguon_url)}</div></div>${missing}${ocrNote(c.noi_dung_an_le, c.nhan_dinh, c.ket_qua)}
     ${c.tom_tat ? `<h3>Tóm tắt (nguyên văn)</h3><div class="quote">${esc(c.tom_tat)}</div>` : ''}
-    ${c.noi_dung_an_le ? `<h3>Nội dung án lệ (nguyên văn)</h3><div class="quote">${esc(c.noi_dung_an_le)}</div>` : ''}
-    ${c.nhan_dinh ? `<h3>Nhận định của Tòa (nguyên văn)</h3><div class="quote">${esc(c.nhan_dinh)}</div>` : ''}</div>`;
+    ${c.noi_dung_an_le ? `<h3>Nội dung án lệ (nguyên văn)</h3><div class="quote">${esc(stripOcr(c.noi_dung_an_le))}</div>` : ''}
+    ${c.nhan_dinh ? `<h3>Nhận định của Tòa (nguyên văn)</h3><div class="quote">${esc(stripOcr(c.nhan_dinh))}</div>` : ''}</div>`;
   $('#back').addEventListener('click', () => nav('cases'));
+}
+
+const OCR_MARK = '[Bản nhận dạng chữ (OCR) từ ảnh quét';
+function stripOcr(s: string): string { if (!s || !s.startsWith(OCR_MARK)) return s; const i = s.indexOf(']'); return s.slice(i + 1).replace(/^\s+/, ''); }
+function ocrNote(...p: string[]): string {
+  return p.some((x) => x && x.startsWith(OCR_MARK)) ? `<p class="card w" style="cursor:default">⚠️ Bản nhận dạng chữ (OCR) từ ảnh quét, có thể sai chính tả. Hãy đối chiếu với tệp PDF gốc ở link nguồn.</p>` : '';
 }
 
 /* ---------- Kho điều luật ---------- */
@@ -215,7 +221,7 @@ async function renderLaws() {
     $$('#ltable tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
       if ((e.target as HTMLElement).closest('a.src')) return;
       const l = await api.getLaw(Number(tr.dataset.id));
-      openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p><div class="quote">${esc(l.noi_dung)}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+      openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p>${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
     }));
   } else {
     $('#lcount').textContent = `${r.vanBan.length} văn bản`;

@@ -79,3 +79,10 @@ export function findLawCitations(s: string): string[] {
   }
   return [...out];
 }
+
+/** Dấu hiệu bản ghi lấy chữ bằng nhận dạng ảnh quét (OCR): không phải nguyên văn, cần đối chiếu PDF gốc. */
+export const OCR_NOTE = 'Bản nhận dạng chữ (OCR) từ ảnh quét, có thể sai chính tả. Hãy đối chiếu với tệp PDF gốc ở link nguồn.';
+export const OCR_TAG = `[${OCR_NOTE}]`;
+export function withOcrTag(s: string): string { return s && !s.startsWith(OCR_TAG) ? `${OCR_TAG}\n${s}` : s; }
+export function isOcr(...parts: (string | null | undefined)[]): boolean { return parts.some((p) => !!p && p.includes(OCR_TAG)); }
+export function stripOcrTag(s: string): string { return s ? s.split(OCR_TAG).join('').replace(/^\s+/, '') : s; }

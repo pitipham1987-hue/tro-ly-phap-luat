@@ -1,5 +1,6 @@
 // Adapter Hệ thống văn bản Chính phủ: https://vanban.chinhphu.vn — theo dõi Luật, Bộ luật, Pháp lệnh mới.
-import { decodeEntities, htmlToText, normSoHieu, normalize } from '../../shared/text';
+import { decodeEntities, htmlToText, normSoHieu, normalize, withOcrTag } from '../../shared/text';
+import { pdfTextOrOcr } from './common';
 import { pdfToText } from '../pdf';
 import { lawKey, splitArticles } from './vbpl';
 import type { Adapter, IngestContext } from '../types';
@@ -76,7 +77,7 @@ async function fillMissingLaws(ctx: IngestContext) {
     const g = byLaw.get(k) || { luat: c.luat, dieu: new Set<string>() };
     g.dieu.add(c.dieu); byLaw.set(k, g);
   }
-  const done = new Map<string, { so_hieu: string; arts: ReturnType<typeof splitArticles>; url: string } | null>();
+  const done = new Map<string, { so_hieu: string; arts: ReturnType<typeof splitArticles>; url: string; ocr: boolean } | null>();
   for (const law of [...byLaw.values()].slice(0, 10)) {
     const { kw, nam } = lawKey(law.luat);
     if (!/^(Bộ luật|Luật|Pháp lệnh)\s/iu.test(kw) || kw.length < 8) continue;
@@ -91,18 +92,25 @@ async function fillMissingLaws(ctx: IngestContext) {
       d = null;
       const page = await ctx.tryGet(r.url);
       if (page) {
-        let text = '';
+        let text = ''; let ocr = false; let firstScan: Uint8Array | null = null;
         for (const a of attachmentUrls(page.text, r.url)) {
           if (!/\.pdf$/i.test(a)) continue;
           const f = await ctx.tryGet(a);
-          if (f?.bytes) { text = await pdfToText(f.bytes).catch(() => ''); if (text) break; }
+          if (!f?.bytes) continue;
+          text = await pdfToText(f.bytes).catch(() => '');
+          if (text.replace(/\s+/g, '').length >= 200) break;
+          text = ''; firstScan ??= f.bytes;
+        }
+        // Tất cả tệp đính kèm là ảnh quét: nhận dạng chữ một tệp (các tệp thường là cùng một văn bản).
+        if (!text && firstScan && ctx.ocr) {
+          ({ text, ocr } = await pdfTextOrOcr(ctx, firstScan, r.so_hieu));
         }
         ctx.emitVanBan({
           so_hieu: r.so_hieu, ten: r.trich_yeu, loai: /^Bộ luật/i.test(r.trich_yeu) ? 'Bộ luật' : /^Luật/i.test(r.trich_yeu) ? 'Luật' : /^Pháp lệnh/i.test(r.trich_yeu) ? 'Pháp lệnh' : '',
           co_quan: /QH\d+/.test(r.so_hieu) ? 'Quốc hội' : '', ngay_ban_hanh: r.ngay, ngay_hieu_luc: '', tinh_trang_hieu_luc: '', nguon: 'vanbanchinhphu', nguon_url: r.url,
-          noi_dung_trich: (text || r.trich_yeu).slice(0, 2000), truong_thieu: ['Tình trạng hiệu lực', 'Ngày hiệu lực', ...(text ? [] : ['Toàn văn (không bóc được chữ từ tệp đính kèm)'])],
+          noi_dung_trich: text ? (ocr ? withOcrTag(text.slice(0, 2000)) : text.slice(0, 2000)) : r.trich_yeu, truong_thieu: ['Tình trạng hiệu lực', 'Ngày hiệu lực', ...(text ? [] : ['Toàn văn (không bóc được chữ từ tệp đính kèm)'])],
         });
-        d = { so_hieu: r.so_hieu, arts: text ? splitArticles(text) : [], url: r.url };
+        d = { so_hieu: r.so_hieu, arts: text ? splitArticles(text) : [], url: r.url, ocr };
       }
       done.set(r.url, d);
     }
@@ -110,7 +118,7 @@ async function fillMissingLaws(ctx: IngestContext) {
     ctx.mapLaw(law.luat, d.so_hieu);
     for (const w of law.dieu) {
       const a = d.arts.find((x) => x.dieu === w.replace(/\s+/g, ' '));
-      if (a) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: d.url });
+      if (a) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: d.ocr ? withOcrTag(a.noi_dung) : a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: d.url });
       else ctx.reject(d.url, `Không tách được ${w} trong ${d.so_hieu}`);
     }
   }

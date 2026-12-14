@@ -8,3 +8,4 @@ seed/*.bak
 seed/*.sqlite
 seed/*.json
 *.log
+resources/ocr/

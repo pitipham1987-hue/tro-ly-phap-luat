@@ -67,6 +67,8 @@ export interface CardVanBan {
   tieu_de: string;
   tinh_trang_hieu_luc: string;
   canh_bao_hieu_luc: string;
+  /** Có nội dung là bản nhận dạng chữ (OCR) từ ảnh quét: ghi chú cảnh báo, rỗng nếu không. */
+  canh_bao_ocr: string;
   trich: string;
   nguon_url: string;
 }
@@ -82,6 +84,7 @@ export interface CardVuAn {
   toa_an: string;
   nam: number | null;
   ket_qua: string;
+  canh_bao_ocr: string;
   trich: string;
   nguon_url: string;
 }
@@ -91,6 +94,7 @@ export interface KinhNghiem {
   so_hieu: string;
   phan: string; // "Nội dung án lệ" | "Nhận định của Tòa"
   diem: string; // trích nguyên văn
+  ocr?: boolean; // trích từ bản nhận dạng chữ (OCR)
 }
 
 export interface AgentAnswer {

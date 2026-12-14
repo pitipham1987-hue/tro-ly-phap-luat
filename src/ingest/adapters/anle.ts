@@ -2,9 +2,8 @@
 import { htmlToText } from '../../shared/text';
 import { capXetXuFromText, loaiAnFromText, parseVnDate } from '../normalize';
 import { labelBlock, labelValue, splitSections } from '../sections';
-import { pdfToText } from '../pdf';
 import type { Adapter, IngestContext } from '../types';
-import { finishCase, ketQuaFrom, links } from './common';
+import { finishCase, ketQuaFrom, links, pdfTextOrOcr, tagOcrCase } from './common';
 
 export const ANLE_BASE = 'https://anle.toaan.gov.vn';
 /** Trang danh sách án lệ (có phân trang). Sửa tại đây nếu cổng đổi đường dẫn. */
@@ -92,15 +91,14 @@ export const anleAdapter: Adapter = {
       const res = await ctx.tryGet(url); if (!res) continue;
       if (n < 3) ctx.saveRaw?.(`anle-detail-${n + 1}.html`, res.text);
       const doc = url.match(/dDocName=([A-Z0-9]+)/i)?.[1] || '';
-      let full = '';
+      let full = ''; let ocr = false;
       if (doc) {
         const pdf = await ctx.tryGet(anlePdfUrl(doc));
-        if (pdf?.bytes) {
-          try { full = await pdfToText(pdf.bytes); } catch (e: any) { ctx.log(`anle: không đọc được PDF ${doc}: ${e?.message || e}`); }
-        }
+        if (pdf?.bytes) ({ text: full, ocr } = await pdfTextOrOcr(ctx, pdf.bytes, `án lệ ${doc}`));
       }
       const rec = parseAnLe(res.text, url, full);
       if (!rec.so_hieu) { ctx.reject(url, 'Thiếu số hiệu án lệ'); continue; }
+      if (ocr) tagOcrCase(rec);
       if (!full) rec.truong_thieu.push('Nội dung án lệ (toàn văn PDF là ảnh quét, không bóc được chữ)');
       ctx.emitVuAn(rec); n++;
     }

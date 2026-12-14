@@ -9,6 +9,8 @@ export interface IngestContext {
   tryPost?(url: string, form: Record<string, string>): Promise<FetchResult | null>;
   /** Số hiệu văn bản đã ứng với tên luật trích dẫn (nếu đã tìm được ở nguồn trước). */
   mappedLaw?(tenTrichDan: string): string;
+  /** Nhận dạng chữ từ PDF ảnh quét (có thể không có nếu thiếu dữ liệu ngôn ngữ). */
+  ocr?(bytes: Uint8Array, label?: string): Promise<string>;
   emitVuAn(r: VuAnInput): void;
   emitVanBan(r: VanBanInput): void;
   emitDieu(r: DieuLuatInput): void;

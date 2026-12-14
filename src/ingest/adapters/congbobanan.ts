@@ -3,8 +3,7 @@ import { htmlToText } from '../../shared/text';
 import { capXetXuFromText, loaiAnFromText, parseVnDate } from '../normalize';
 import { labelBlock, labelValue, splitSections } from '../sections';
 import type { Adapter, IngestContext } from '../types';
-import { finishCase, ketQuaFrom, links } from './common';
-import { pdfToText } from '../pdf';
+import { finishCase, ketQuaFrom, links, pdfTextOrOcr, tagOcrCase } from './common';
 
 export const CBBA_BASE = 'https://congbobanan.toaan.gov.vn';
 /** Trang danh sách bản án mới công bố. Sửa tại đây nếu cổng đổi đường dẫn. */
@@ -90,13 +89,14 @@ export const congbobananAdapter: Adapter = {
       if (meta.nhom === 'dan_su' && civil >= half) continue;
       if (meta.nhom === 'hinh_su' && criminal >= half) continue;
       if (!ctx.limits.full && ctx.knownCase(meta.so_hieu, 'congbobanan')) continue;
-      let full = '';
+      let full = ''; let ocr = false;
       const pdfUrl = banAnPdfUrl(res.text, res.url || url);
       if (pdfUrl) {
         const pdf = await ctx.tryGet(pdfUrl);
-        if (pdf?.bytes) { try { full = await pdfToText(pdf.bytes); } catch (e: any) { ctx.log(`congbobanan: không đọc được PDF ${pdfUrl}: ${e?.message || e}`); } }
+        if (pdf?.bytes) ({ text: full, ocr } = await pdfTextOrOcr(ctx, pdf.bytes, meta.so_hieu));
       }
       const rec = full ? parseBanAn(res.text, res.url || url, full) : meta;
+      if (full && ocr) tagOcrCase(rec);
       if (!full) rec.truong_thieu.push('Toàn văn (không bóc được chữ từ PDF)');
       ctx.emitVuAn(rec); n++;
       if (rec.nhom === 'dan_su') civil++; else criminal++;

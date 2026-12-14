@@ -8,6 +8,7 @@ import { Db } from './main/db';
 import { runIngest } from './ingest/runner';
 import { dashboard } from './main/queries';
 import { PoliteFetcher } from './ingest/http';
+import { createOcr, findOcrLangDir } from './ingest/ocr';
 import { htmlToText, stripDiacritics } from './shared/text';
 import { pdfToText } from './ingest/pdf';
 import { decodeNextFlight } from './ingest/adapters/vbpl';
@@ -128,7 +129,11 @@ async function main() {
   if (!update && !probe && fs.existsSync(seedFile)) fs.renameSync(seedFile, seedFile + '.bak');
   const db = await Db.open(probe ? null : seedFile, path.join(__dirname, 'sql-wasm.wasm'));
   const log = (m: string) => console.log(new Date().toISOString().slice(11, 19), m);
+  const langDir = findOcrLangDir([process.env.OCR_LANG_DIR || '', path.join(__dirname, '..', 'resources', 'ocr')]);
+  if (!langDir) log('OCR: không có resources/ocr/vie.traineddata, PDF ảnh quét sẽ để trống và đánh dấu');
+  const ocrEngine = langDir ? createOcr({ langDir, log, maxPages: Number(process.env.OCR_MAX_PAGES || 400) }) : null;
   const sum = await runIngest(db, {
+    ocr: ocrEngine?.ocr,
     trigger: probe ? 'tham_do' : update ? 'kiem_tra_tang_dan' : 'tao_seed',
     maxCases: probe ? 3 : Number(process.env.SEED_MAX_CASES || 45),
     maxListPages: probe ? 2 : Number(process.env.SEED_MAX_LIST_PAGES || 6),
@@ -136,7 +141,7 @@ async function main() {
     log,
     fetcher: new PoliteFetcher({ log, fetchImpl: FETCH }),
     saveRaw: probe ? (name, body) => fs.writeFileSync(path.join(probeDir, name), body) : undefined,
-  });
+  }).finally(() => ocrEngine?.close());
   const d = dashboard(db);
   const byNguon = db.all('SELECT nguon, COUNT(*) n FROM vu_an GROUP BY nguon').concat(db.all("SELECT nguon || ' (điều luật)' AS nguon, COUNT(*) n FROM dieu_luat GROUP BY nguon"), db.all("SELECT nguon || ' (văn bản)' AS nguon, COUNT(*) n FROM van_ban GROUP BY nguon"));
   const rejected = db.all('SELECT nguon, ly_do, COUNT(*) n FROM ban_ghi_loai GROUP BY nguon, ly_do ORDER BY n DESC');

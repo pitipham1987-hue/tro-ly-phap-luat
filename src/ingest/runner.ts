@@ -24,6 +24,7 @@ export interface RunOptions {
   saveRaw?: (name: string, body: string) => void;
   onProgress?: (msg: string) => void;
   sleep?: (ms: number) => Promise<void>;
+  ocr?: (bytes: Uint8Array, label?: string) => Promise<string>;
 }
 
 export interface RunSummary { offline: boolean; stats: RunStat[]; startedAt: string; finishedAt: string }
@@ -83,6 +84,7 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
       },
       mapLaw: (t, s) => db.mapLaw(t, s),
       mappedLaw: (t) => db.mappedLaw(t),
+      ocr: opts.ocr ? async (b, label) => { try { return await opts.ocr!(b, label); } catch (e: any) { log(`OCR thất bại ${label || ''}: ${e?.message || e}`); return ''; } } : undefined,
       tryPost: async (u, form) => {
         try { return await fetcher.post(u, form); } catch (e: any) {
           if (e instanceof BlockedError || e instanceof OfflineError) throw e;

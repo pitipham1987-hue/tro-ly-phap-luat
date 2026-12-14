@@ -20,6 +20,7 @@ jobs:
     env:
       SEED_CACHE: ${{ github.workspace }}\..\..\tlpl-seed-cache
       SEED_LOG: ${{ github.workspace }}\seed-log.txt
+      OCR_DATA_CACHE: ${{ github.workspace }}\..\..\tlpl-ocr-cache
     steps:
       - uses: actions/checkout@v4
       - run: npm ci

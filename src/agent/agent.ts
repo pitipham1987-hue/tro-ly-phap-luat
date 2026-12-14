@@ -1,7 +1,7 @@
 // Agent tổng hợp: truy xuất điều luật + vụ án, dựng câu trả lời 3 phần từ trích dẫn nguyên văn.
 // Không bao giờ tự viết điều luật, số bản án, tên tòa hay kết quả: mọi thông tin lấy từ kho dữ liệu.
 import type { AgentAnswer, CardVanBan, CardVuAn, KinhNghiem, PhamVi } from '../shared/types';
-import { splitSentences, tokenize } from '../shared/text';
+import { OCR_NOTE, isOcr, splitSentences, stripOcrTag, tokenize } from '../shared/text';
 import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
 
@@ -31,12 +31,14 @@ function bestSentences(text: string, q: string, n: number): string[] {
 
 export function lawCard(r: LawRow): CardVanBan {
   return { kind: 'luat', id: r.id, ten_van_ban: r.ten_van_ban || '', so_hieu: r.so_hieu_van_ban, dieu: [r.dieu, r.khoan].filter(Boolean).join(' '), tieu_de: r.tieu_de,
-    tinh_trang_hieu_luc: r.tinh_trang_hieu_luc || 'Chưa xác định', canh_bao_hieu_luc: hieuLucWarning(r.tinh_trang_hieu_luc), trich: r.noi_dung, nguon_url: r.nguon_url };
+    tinh_trang_hieu_luc: r.tinh_trang_hieu_luc || 'Chưa xác định', canh_bao_hieu_luc: hieuLucWarning(r.tinh_trang_hieu_luc),
+    canh_bao_ocr: isOcr(r.noi_dung) ? OCR_NOTE : '', trich: stripOcrTag(r.noi_dung), nguon_url: r.nguon_url };
 }
 export function caseCard(r: CaseRow): CardVuAn {
   return { kind: 'vu_an', id: r.id, so_hieu: r.so_hieu, nhom: r.nhom || 'khac', loai_ban_ghi: r.loai_ban_ghi === 'an_le' ? 'Án lệ' : 'Bản án', loai_an: r.loai_an || 'Chưa xác định',
-    cap_xet_xu: r.cap_xet_xu || 'Chưa xác định', toa_an: r.toa_an || 'Chưa xác định', nam: r.nam, ket_qua: r.ket_qua || 'Chưa bóc tách được',
-    trich: [r.ten, r.tom_tat, r.noi_dung_an_le && 'Nội dung án lệ: ' + r.noi_dung_an_le].filter(Boolean).join('\n\n'), nguon_url: r.nguon_url };
+    cap_xet_xu: r.cap_xet_xu || 'Chưa xác định', toa_an: r.toa_an || 'Chưa xác định', nam: r.nam, ket_qua: stripOcrTag(r.ket_qua) || 'Chưa bóc tách được',
+    canh_bao_ocr: isOcr(r.noi_dung_an_le, r.nhan_dinh, r.ket_qua) ? OCR_NOTE : '',
+    trich: [r.ten, r.tom_tat, r.noi_dung_an_le && 'Nội dung án lệ: ' + stripOcrTag(r.noi_dung_an_le)].filter(Boolean).join('\n\n'), nguon_url: r.nguon_url };
 }
 
 export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): AgentAnswer {
@@ -53,7 +55,8 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): Ag
   for (const c of cases) {
     const src = c.noi_dung_an_le ? { t: c.noi_dung_an_le, p: 'Nội dung án lệ' } : c.nhan_dinh ? { t: c.nhan_dinh, p: 'Nhận định của Tòa' } : null;
     if (!src) continue;
-    for (const s of bestSentences(src.t, question, 2)) kn.push({ vu_an_id: c.id, so_hieu: c.so_hieu, phan: src.p, diem: s });
+    const ocr = isOcr(src.t);
+    for (const s of bestSentences(stripOcrTag(src.t), question, 2)) kn.push({ vu_an_id: c.id, so_hieu: c.so_hieu, phan: src.p, diem: s, ...(ocr ? { ocr } : {}) });
   }
   const luat = laws.map(lawCard);
   const vu_an = cases.map(caseCard);
@@ -64,13 +67,17 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): Ag
   for (const l of luat) {
     md.push(`- **${l.dieu}${l.tieu_de ? '. ' + l.tieu_de : ''}** — ${l.ten_van_ban || 'Văn bản'} (số hiệu ${l.so_hieu}) — Tình trạng hiệu lực: ${l.tinh_trang_hieu_luc}`);
     if (l.canh_bao_hieu_luc) md.push(`  - ⚠️ ${l.canh_bao_hieu_luc}`);
+    if (l.canh_bao_ocr) md.push(`  - ⚠️ ${l.canh_bao_ocr}`);
   }
   md.push('', '### Vụ án tương tự');
   if (!vu_an.length) md.push('Không tìm thấy vụ án phù hợp trong kho dữ liệu' + (scope === 'tat_ca' ? '.' : ' với phạm vi đã chọn.'));
-  for (const v of vu_an) md.push(`- **${v.so_hieu}** — ${v.loai_ban_ghi}, ${v.loai_an}, ${v.cap_xet_xu}, ${v.toa_an}${v.nam ? ', năm ' + v.nam : ''}. Kết quả: ${excerpt(v.ket_qua, 220)}`);
+  for (const v of vu_an) {
+    md.push(`- **${v.so_hieu}** — ${v.loai_ban_ghi}, ${v.loai_an}, ${v.cap_xet_xu}, ${v.toa_an}${v.nam ? ', năm ' + v.nam : ''}. Kết quả: ${excerpt(v.ket_qua, 220)}`);
+    if (v.canh_bao_ocr) md.push(`  - ⚠️ ${v.canh_bao_ocr}`);
+  }
   md.push('', '### Kinh nghiệm xử lý');
   if (!kn.length) md.push('Chưa có đoạn "nội dung án lệ" hoặc "nhận định của Tòa" phù hợp trong kho dữ liệu.');
-  for (const k of kn) md.push(`- “${excerpt(k.diem, 500)}” *(${k.so_hieu}, ${k.phan})*`);
+  for (const k of kn) md.push(`- “${excerpt(k.diem, 500)}” *(${k.so_hieu}, ${k.phan}${k.ocr ? ', bản nhận dạng chữ OCR' : ''})*`);
   return { found: true, markdown: md.join('\n'), luat, vu_an, kinh_nghiem: kn, che_do: 'cuc_bo' };
 }
 
