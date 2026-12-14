@@ -17,6 +17,7 @@ const update = args.includes('--update');
 const outDir = path.join(ROOT, 'seed');
 const seedFile = path.join(outDir, 'seed.sqlite');
 const probeDir = path.join(ROOT, 'probe');
+let FETCH: typeof fetch | undefined;
 const MIN_CASES = 30; const MIN_ARTICLES = 50;
 
 /** Kiểm thử A: lấy ngẫu nhiên 5 bản ghi, mở link nguồn, đối chiếu số hiệu và tên có trên trang. */
@@ -24,7 +25,7 @@ async function checkLinks() {
   const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
   const rows = db.all(`SELECT * FROM (SELECT 'vu_an' bang, so_hieu, ten, nguon_url FROM vu_an UNION ALL
     SELECT 'dieu_luat', so_hieu_van_ban, dieu || '. ' || coalesce(tieu_de,''), nguon_url FROM dieu_luat) ORDER BY random() LIMIT 5`);
-  const f = new PoliteFetcher({ log: (m) => console.log(m) });
+  const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
   const flat = (x: string) => stripDiacritics(String(x || '')).toLowerCase().replace(/\s+/g, ' ');
   const out: any[] = [];
   for (const r of rows) {
@@ -45,10 +46,16 @@ async function checkLinks() {
 
 /** Chẩn đoán kết nối: tải robots.txt và trang chủ từng nguồn (1 lần, giãn cách 2 giây), in mã lỗi chi tiết. */
 async function diag() {
-  const f = new PoliteFetcher({ log: (m) => console.log(m) });
+  const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
   for (const base of ['https://anle.toaan.gov.vn', 'https://congbobanan.toaan.gov.vn', 'https://vbpl.vn', 'https://vanban.chinhphu.vn']) {
-    for (const u of [base + '/robots.txt', base + '/']) {
-      try { const r = await (f as any).raw(u); console.log('DIAG', u, r.status, r.contentType, r.text.length, JSON.stringify(r.text.slice(0, 300))); }
+    for (const u of [base + '/robots.txt', base + '/', ...(process.env.DIAG_EXTRA || '').split(' ').filter((x) => x.startsWith(base))]) {
+      try {
+        const r = await (f as any).raw(u); console.log('DIAG', u, r.status, r.contentType, r.text.length, JSON.stringify(r.text.slice(0, 300)));
+        if (u.endsWith('/')) {
+          const hrefs = [...new Set([...String(r.text).matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)].map((m) => m[1]).filter((h) => !/\.(css|js|png|jpg|svg|ico|woff2?)(\?|$)/i.test(h)))];
+          console.log('HREFS', u, hrefs.length, JSON.stringify(hrefs.slice(0, 80)));
+        }
+      }
       catch (e: any) { console.log('DIAG', u, 'LOI', e?.message); }
     }
   }
@@ -68,6 +75,7 @@ async function main() {
     maxListPages: probe ? 2 : Number(process.env.SEED_MAX_LIST_PAGES || 6),
     full: !update,
     log,
+    fetcher: new PoliteFetcher({ log, fetchImpl: FETCH }),
     saveRaw: probe ? (name, body) => fs.writeFileSync(path.join(probeDir, name), body) : undefined,
   });
   const d = dashboard(db);
@@ -87,4 +95,6 @@ async function main() {
   db.close();
   if (!probe && !update && (!stats.dat_chi_tieu.vu_an || !stats.dat_chi_tieu.dieu_luat)) { console.error('CHƯA ĐẠT CHỈ TIÊU SEED'); process.exitCode = 2; }
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+/** Chạy CLI. fetchImpl: dùng net.fetch của Electron (ngăn xếp mạng Chromium, chứng chỉ hệ thống Windows). */
+export async function runCli(fetchImpl?: typeof fetch) { FETCH = fetchImpl; await main(); }
+if (require.main === module && !process.versions.electron) runCli().catch((e) => { console.error(e); process.exit(1); });

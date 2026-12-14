@@ -40,7 +40,7 @@ export class Robots {
     if (!g) return true;
     let best: { allow: boolean; len: number } | null = null;
     for (const r of g.rules) {
-      const re = new RegExp('^' + r.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'));
+      const re = new RegExp('^' + r.path.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\\\$$/, '$'), 'i');
       if (re.test(path) && (!best || r.path.length > best.len || (r.path.length === best.len && r.allow))) best = { allow: r.allow, len: r.path.length };
     }
     return best ? best.allow : true;

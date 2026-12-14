@@ -49,4 +49,4 @@ Hoặc chạy workflow **Build va kiem thu** trên GitHub (runner `self-hosted, 
 2. Thêm id nguồn vào `NguonId` và `TEN_NGUON` trong `src/shared/types.ts`.
 3. Thêm adapter vào `ADAPTERS` trong `src/ingest/runner.ts` và host vào danh sách được phép mở trong `src/main/main.ts`.
 4. Thêm trang mẫu vào `tests/fixtures/pages.ts` và kiểm thử trong `tests/unit/`.
-5. Chạy `node dist/seed-cli.js --probe` để lưu HTML thô vào `probe/` và đối chiếu bộ bóc tách.
+5. Chạy `npm run probe` để lưu HTML thô vào `probe/` và đối chiếu bộ bóc tách.

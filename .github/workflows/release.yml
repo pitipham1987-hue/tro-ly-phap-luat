@@ -19,6 +19,7 @@ jobs:
     defaults: { run: { shell: powershell } }
     env:
       SEED_CACHE: ${{ github.workspace }}\..\..\tlpl-seed-cache
+      SEED_LOG: ${{ github.workspace }}\seed-log.txt
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
@@ -31,8 +32,9 @@ jobs:
           New-Item -ItemType Directory -Force $env:SEED_CACHE | Out-Null
           $cached = Join-Path $env:SEED_CACHE 'seed.sqlite'
           if ('${{ inputs.seed }}' -eq 'tao_moi' -or -not (Test-Path $cached)) {
-            node dist/seed-cli.js
-            if ($LASTEXITCODE -ne 0) { throw "Tạo seed thất bại hoặc chưa đạt chỉ tiêu (exit $LASTEXITCODE)" }
+            npx electron dist/seed-electron.js; $code = $LASTEXITCODE
+            Get-Content $env:SEED_LOG -Encoding UTF8 -Tail 200
+            if ($code -ne 0) { throw "Tạo seed thất bại hoặc chưa đạt chỉ tiêu (exit $code)" }
             Copy-Item seed\seed.sqlite, seed\seed-stats.json $env:SEED_CACHE -Force
           } else {
             New-Item -ItemType Directory -Force seed | Out-Null
@@ -41,14 +43,15 @@ jobs:
       - name: Kiểm thử A - chạy cập nhật 2 lần không trùng, link nguồn khớp
         run: |
           Copy-Item seed\seed.sqlite seed\seed.before-update.sqlite -Force
-          node dist/seed-cli.js --update; Copy-Item seed\update-stats.json seed\update-1.json -Force
-          node dist/seed-cli.js --update; Copy-Item seed\update-stats.json seed\update-2.json -Force
+          npx electron dist/seed-electron.js --update; Copy-Item seed\update-stats.json seed\update-1.json -Force
+          npx electron dist/seed-electron.js --update; Copy-Item seed\update-stats.json seed\update-2.json -Force
           $u2 = Get-Content seed\update-2.json -Raw | ConvertFrom-Json
           $moi2 = ($u2.lan_chay.stats | Measure-Object -Property moi -Sum).Sum
           if ($u2.trung_lap -ne 0) { throw "Có bản ghi trùng: $($u2.trung_lap)" }
           if ($moi2 -ne 0) { throw "Lần cập nhật thứ 2 vẫn thêm $moi2 bản ghi mới" }
-          node dist/seed-cli.js --check-links
-          if ($LASTEXITCODE -ne 0) { throw 'Link nguồn không khớp số hiệu/tên' }
+          npx electron dist/seed-electron.js --check-links; $code = $LASTEXITCODE
+          Get-Content seed\link-check.json -Encoding UTF8
+          if ($code -ne 0) { throw 'Link nguồn không khớp số hiệu/tên' }
           # Seed đóng gói là bản trước khi chạy thử cập nhật
           Move-Item seed\seed.before-update.sqlite seed\seed.sqlite -Force
       - name: Build bộ cài

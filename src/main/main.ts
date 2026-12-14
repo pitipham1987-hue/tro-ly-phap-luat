@@ -1,11 +1,12 @@
 // Tiến trình chính Electron: cửa sổ, khay hệ thống, lịch cập nhật, IPC, cơ sở dữ liệu, agent.
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron';
+import { app, net, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { answerStream } from '../agent/agent';
 import { makeLlm, type LlmConfig, type LlmProvider } from '../agent/llm';
 import { runIngest } from '../ingest/runner';
+import { PoliteFetcher } from '../ingest/http';
 import { Retrievers } from '../retrieval/retrievers';
 import type { PhamVi } from '../shared/types';
 import { Db } from './db';
@@ -65,7 +66,7 @@ export function startIngest(trigger: string): Promise<void> {
         return;
       }
       log.info(`Bắt đầu thu thập (${trigger})`);
-      const sum = await runIngest(db, { trigger, log: (m) => log.info(m), onProgress: (m) => send('ingest:status', { running: true, message: m }) });
+      const sum = await runIngest(db, { trigger, fetcher: new PoliteFetcher({ log: (m) => log.info(m), fetchImpl: ((u: any, i: any) => net.fetch(u, i)) as typeof fetch }), log: (m) => log.info(m), onProgress: (m) => send('ingest:status', { running: true, message: m }) });
       rt.rebuild();
       suggestionsCache = null;
       db.flushNow();

@@ -1,17 +1,33 @@
-# Thăm dò 4 nguồn từ máy Windows tại Việt Nam: lưu HTML thô để kiểm tra bộ bóc tách. Không tạo seed.
+# Thăm dò 4 nguồn từ máy Windows tại Việt Nam: chẩn đoán kết nối, lưu HTML thô để kiểm tra bộ bóc tách. Không tạo seed.
 name: Tham do nguon
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      extra:
+        description: 'Các URL thêm để chẩn đoán (cách nhau bởi dấu cách)'
+        required: false
+        default: ''
 jobs:
   probe:
     runs-on: [self-hosted, windows, vn]
     timeout-minutes: 60
     defaults: { run: { shell: powershell } }
+    env:
+      SEED_LOG: ${{ github.workspace }}\seed-log.txt
+      DIAG_EXTRA: ${{ inputs.extra }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
       - run: npm run build
-      - run: node dist/seed-cli.js --diag
-      - run: node dist/seed-cli.js --probe
+      - name: Chẩn đoán kết nối
+        run: |
+          npx electron dist/seed-electron.js --diag
+          Get-Content $env:SEED_LOG -Encoding UTF8
+      - name: Thăm dò
+        run: |
+          Remove-Item $env:SEED_LOG -ErrorAction SilentlyContinue
+          npx electron dist/seed-electron.js --probe
+          Get-Content $env:SEED_LOG -Encoding UTF8
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: probe, path: probe/, retention-days: 7 }
