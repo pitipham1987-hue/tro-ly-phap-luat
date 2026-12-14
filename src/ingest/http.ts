@@ -31,14 +31,16 @@ export class PoliteFetcher {
     this.last.set(host, this.now());
   }
 
-  private async raw(url: string): Promise<FetchResult> {
+  private async raw(url: string, form?: Record<string, string>): Promise<FetchResult> {
     const host = new URL(url).host;
     await this.wait(host);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs ?? 90000);
     try {
       const res = await (this.opts.fetchImpl || fetch)(url, {
-        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'vi-VN,vi;q=0.9', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5' },
+        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'vi-VN,vi;q=0.9', Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,application/pdf;q=0.8,*/*;q=0.5',
+          ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
+        ...(form ? { method: 'POST', body: new URLSearchParams(form).toString() } : {}),
         redirect: 'follow',
         signal: ctrl.signal,
       });
@@ -76,11 +78,16 @@ export class PoliteFetcher {
     return r;
   }
 
-  async get(url: string): Promise<FetchResult> {
+  async get(url: string): Promise<FetchResult> { return this.request(url); }
+
+  /** Gửi biểu mẫu tìm kiếm công khai của trang (không đăng nhập), cùng quy tắc robots.txt và giãn cách. */
+  async post(url: string, form: Record<string, string>): Promise<FetchResult> { return this.request(url, form); }
+
+  private async request(url: string, form?: Record<string, string>): Promise<FetchResult> {
     const robots = await this.robotsFor(url);
     const u = new URL(url);
     if (!robots.allowed(USER_AGENT, u.pathname + u.search)) throw new BlockedError(`robots.txt không cho phép: ${url}`);
-    const res = await this.raw(url);
+    const res = await this.raw(url, form);
     if (res.status === 403 || res.status === 429 || (res.status < 400 && CAPTCHA_HINTS.test(res.text.slice(0, 4000)) && res.text.length < 20000)) {
       throw new BlockedError(`Nguồn chặn truy cập hoặc yêu cầu CAPTCHA (${res.status}): ${url}`);
     }

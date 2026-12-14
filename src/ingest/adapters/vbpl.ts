@@ -143,7 +143,14 @@ export const vbplAdapter: Adapter = {
     for (let pass = 0; pass < 2 && pending.length; pass++) {
       for (const law of [...pending]) {
         const pick = pickLawUrl([...urls], law.luat);
-        if (!pick.url) { if (pass === 1) ctx.reject(VBPL_SITEMAP, `"${law.luat}": ${pick.note}`); continue; }
+        if (!pick.url) {
+          if (pass === 1) {
+            // Không có trên vbpl.vn: để adapter vanban.chinhphu.vn tìm tiếp; nếu vẫn không thấy, adapter đó ghi bản ghi bị loại.
+            if (/Không tìm thấy/.test(pick.note)) ctx.log(`vbpl: "${law.luat}" không có trên vbpl.vn, sẽ tìm trên vanban.chinhphu.vn`);
+            else ctx.reject(VBPL_SITEMAP, `"${law.luat}": ${pick.note}`);
+          }
+          continue;
+        }
         pending.splice(pending.indexOf(law), 1);
         // Nhiều cách trích dẫn có thể trỏ cùng một văn bản: tải trang một lần, lấy đủ các điều được trích.
         let d = done.get(pick.url);

@@ -67,7 +67,7 @@ export function splitSentences(s: string): string[] {
 
 /** Tìm các trích dẫn điều luật dạng "Điều 357 Bộ luật Dân sự năm 2015". */
 export function findLawCitations(s: string): string[] {
-  const re = /(?:khoản\s+\d+\s+)?Điều\s+(\d+[a-zđ]?)(?:\s*,\s*\d+[a-zđ]?)*\s+(?:của\s+)?((?:Bộ luật|Luật|Pháp lệnh|Nghị quyết)\s+[^.;,()\n]{2,80}?)(?=[.;,()\n]|$|\s+(?:và|thì|để|đã|được|quy định)(?=\s|$))/giu;
+  const re = /(?:khoản\s+\d+\s+)?Điều\s+(\d+[a-zđ]?)(?:\s*,\s*\d+[a-zđ]?)*\s+(?:của\s+)?((?:Bộ luật|Luật|Pháp lệnh|Nghị quyết)\s+[^.;,()\n]{2,80}?)(?=[.;,()\n]|$|\s+(?:và(?=\s+(?:Điều|điều|khoản|điểm|các|Bộ luật|Luật|Nghị quyết))|thì|để|đã|được|quy định|nên|về việc)(?=\s|$))/giu;
   const out = new Set<string>();
   // Tên văn bản kết thúc ở "năm YYYY" hoặc ở số hiệu; phần chữ sau đó là câu văn, không thuộc tên.
   const src = String(s || '').replace(/[ \t]*\n[ \t]*(?=[a-zà-ỹđA-ZÀ-ỸĐ])/gu, (x, i, all) => (/(Luật|luật|Bộ|Pháp|Nghị|lệnh|quyết)$/u.test(all.slice(Math.max(0, i - 8), i)) ? ' ' : x));

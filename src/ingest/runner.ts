@@ -82,6 +82,13 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
         if (x === 'moi') st.moi++; else if (x === 'cap_nhat') st.cap_nhat++;
       },
       mapLaw: (t, s) => db.mapLaw(t, s),
+      mappedLaw: (t) => db.mappedLaw(t),
+      tryPost: async (u, form) => {
+        try { return await fetcher.post(u, form); } catch (e: any) {
+          if (e instanceof BlockedError || e instanceof OfflineError) throw e;
+          log(`Bỏ qua biểu mẫu ${u}: ${e?.message || e}`); return null;
+        }
+      },
       reject: (url, ly_do) => {
         st.bi_loai++;
         db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [runId, ad.id, url, ly_do, new Date().toISOString()]);

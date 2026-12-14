@@ -140,6 +140,10 @@ export class Db {
     this.run('INSERT INTO anh_xa_luat(luat_chuan, ten_trich_dan, so_hieu_van_ban) VALUES(?,?,?) ON CONFLICT(luat_chuan) DO UPDATE SET so_hieu_van_ban=excluded.so_hieu_van_ban', [normalize(tenTrichDan), tenTrichDan, normSoHieu(soHieu)]);
   }
 
+  mappedLaw(tenTrichDan: string): string {
+    return this.get('SELECT so_hieu_van_ban FROM anh_xa_luat WHERE luat_chuan=?', [normalize(tenTrichDan)])?.so_hieu_van_ban || '';
+  }
+
   knownCase(so_hieu: string, nguon: NguonId): boolean {
     return !!this.get('SELECT 1 FROM vu_an WHERE so_hieu_chuan=? AND nguon=?', [normSoHieu(so_hieu).toLowerCase(), nguon]);
   }

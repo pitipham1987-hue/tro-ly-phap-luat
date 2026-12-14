@@ -45,7 +45,7 @@ export const PAGES: Record<string, { status: number; text: string; pdf?: string 
   [`${C}/`]: { status: 200, text: page('') },
   [`${C}/2ta900001t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 501/2099/DS-PT</h2><div>Tên bản án: Tranh chấp KIỂM THỬ hợp đồng vay tài sản</div>
     <div>Cấp xét xử: Phúc thẩm</div><div>Loại vụ/việc: Dân sự</div><div>Tòa án xét xử: TAND tỉnh Kiểm Thử</div><div>Ngày tuyên án: 05/06/2099</div><div>Áp dụng án lệ: Không</div>
-    <div>Thông tin về vụ/việc: Nguyên đơn KIỂM THỬ yêu cầu bị đơn trả nợ vay theo Điều 463 Bộ luật Dân sự năm 2015.</div>
+    <div>Thông tin về vụ/việc: Nguyên đơn KIỂM THỬ yêu cầu bị đơn trả nợ vay theo Điều 463 Bộ luật Dân sự năm 2015 và Điều 59 Luật Hôn nhân và gia đình năm 2014.</div>
     <iframe id="iframe_pub" src="/Resources/pdfjs/web/viewer.html?file=%2F3ta900001t1cvn/"></iframe><a href="/2ta900002t1cvn/chi-tiet-ban-an">liên quan</a>`) },
   [`${C}/3ta900001t1cvn/`]: { status: 200, text: '', pdf: 'banan-900001.pdf' },
   [`${C}/2ta900002t1cvn/chi-tiet-ban-an`]: { status: 200, text: page(`<h2>Bản án số: 502/2099/HS-ST</h2><div>Tên bản án: KIỂM THỬ tội trộm cắp tài sản</div>
@@ -70,7 +70,12 @@ export const PAGES: Record<string, { status: number; text: string; pdf?: string 
     '<p class="prov-article"><strong>Điều 328. Đặt cọc KIỂM THỬ</strong></p><p>1. Đặt cọc KIỂM THỬ là việc một bên giao cho bên kia một khoản tiền để bảo đảm giao kết hợp đồng.</p><p class="prov-article"><strong>Điều 463. Hợp đồng vay tài sản KIỂM THỬ</strong></p><p>Hợp đồng vay tài sản KIỂM THỬ là sự thỏa thuận giữa các bên.</p>') },
   [`${V}/van-ban/chi-tiet/bo-luat-hinh-su-so-92-2015-qh13--990002`]: { status: 200, text: vbplPage({ id: '990002', docNum: '92/2015/QH13', title: 'Bộ luật Hình sự KIỂM THỬ số 92/2015/QH13', docType: { name: 'Bộ luật' }, issueDate: '2015-11-27T00:00:00', effFrom: '2099-01-01T00:00:00', effStatus: { name: 'Hết hiệu lực một phần' }, agencyName: 'Quốc hội' },
     '<p class="prov-article"><strong>Điều 134. Tội cố ý gây thương tích KIỂM THỬ</strong></p><p>1. Người nào cố ý gây thương tích KIỂM THỬ cho người khác dùng hung khí nguy hiểm thì bị phạt tù.</p><p class="prov-article"><strong>Điều 173. Tội trộm cắp tài sản KIỂM THỬ</strong></p><p>1. Người nào trộm cắp tài sản KIỂM THỬ của người khác thì bị phạt tù.</p>') },
-  [`${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3`]: { status: 200, text: page(`<table><tr><td><a href="/?pageid=27160&docid=99001">93/2099/QH99</a></td><td>01/01/2099</td><td><a href="/?pageid=27160&docid=99001">Luật KIỂM THỬ số 1</a></td></tr></table>`) },
+  [`${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3`]: { status: 200, text: page(`<form method="post" action="/he-thong-van-ban?classid=1&amp;mode=1&amp;typegroupid=3" id="form1"><input type="hidden" name="__VIEWSTATE" value="KT" /><select name="ctrl_1$drdDocYear"><option selected="selected" value="0">Tất cả</option></select><input name="ctrl_1$txtSearchKeyword" type="text" /><input type="submit" name="ctrl_1$btnSearch" value="T&#236;m kiếm" />
+    <table><tr><td><a href="/?pageid=27160&docid=99001">93/2099/QH99</a></td><td>01/01/2099</td><td><a href="/?pageid=27160&docid=99001">Luật KIỂM THỬ số 1</a></td></tr></table></form>`) },
+  // Kết quả biểu mẫu tìm kiếm (POST) cho văn bản không có trên vbpl.vn.
+  [`POST ${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3 Luật Hôn nhân và gia đình 2014`]: { status: 200, text: page(`<table><tr><td><a href="/?pageid=27160&docid=99002">52/2014/QH13</a></td><td>19/06/2014</td><td><a href="/?pageid=27160&docid=99002">Luật Hôn nhân và gia đình KIỂM THỬ</a></td></tr></table>`) },
+  [`${G}/?pageid=27160&docid=99002`]: { status: 200, text: page(`<table><tr><td>Số ký hiệu</td><td>52/2014/QH13</td></tr></table><a href="https://datafiles.chinhphu.vn/cpp/files/vbpq/2014/07/52.signed.pdf">Tải về</a>`) },
+  [`https://datafiles.chinhphu.vn/cpp/files/vbpq/2014/07/52.signed.pdf`]: { status: 200, text: '', pdf: 'vbcp-52-2014.pdf' },
 };
 
 /** Bộ tải giả: phục vụ trang từ PAGES, ghi lại các URL đã tải. */
@@ -91,6 +96,10 @@ export function fakeFetcher(pages: Record<string, { status: number; text: string
         return { url, status: p.status, text: '', contentType: 'application/pdf', bytes };
       }
       return { url, status: p.status, text: p.text, contentType: 'text/html' };
+    },
+    async post(url: string, form: Record<string, string>) {
+      const kw = Object.entries(form).find(([k]) => /txtSearchKeyword$/.test(k))?.[1] || '';
+      return this.get(`POST ${url} ${kw}`);
     },
   };
 }
