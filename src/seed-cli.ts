@@ -72,7 +72,7 @@ async function diag() {
     const page = await mini.tryGet(hit.url); if (!page) continue;
     const atts = attachmentUrls(page.text, hit.url);
     console.log('VBCPATT', hit.url, JSON.stringify(atts), JSON.stringify((page.text.match(/href\s*=\s*["'][^"']*(?:datafiles|\.pdf|\.doc)[^"']*["']/gi) || []).slice(0, 10)));
-    for (const a of atts.filter((x) => /\.pdf$/i.test(x)).slice(0, 1)) {
+    for (const a of atts.filter((x) => /\.pdf$/i.test(x)).slice(0, 3)) {
       const r = await mini.tryGet(a);
       if (r?.bytes) { const t = await pdfToText(r.bytes); console.log('VBCPPDF', r.bytes.length, t.length, splitArticles(t).length, JSON.stringify(t.slice(0, 600)), JSON.stringify(splitArticles(t).slice(0, 3).map((x) => x.dieu + '. ' + x.tieu_de))); }
     }

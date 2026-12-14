@@ -80,7 +80,7 @@ async function fillMissingLaws(ctx: IngestContext) {
   for (const law of [...byLaw.values()].slice(0, 10)) {
     const { kw, nam } = lawKey(law.luat);
     if (!/^(Bộ luật|Luật|Pháp lệnh)\s/iu.test(kw) || kw.length < 8) continue;
-    const rows = (await searchVbcp(ctx, nam ? `${kw} ${nam}` : kw)).filter((r) => normalize(r.trich_yeu).includes(normalize(kw)) && (!nam || r.so_hieu.includes(`/${nam}/`) || r.ngay.startsWith(nam)));
+    const rows = (await searchVbcp(ctx, kw)).filter((r) => normalize(r.trich_yeu).includes(normalize(kw)) && (!nam || r.so_hieu.includes(`/${nam}/`) || r.ngay.startsWith(nam)));
     if (rows.length !== 1) {
       ctx.reject(VBCP_BASE, `"${law.luat}": ${rows.length ? `có ${rows.length} văn bản cùng tên trên vanban.chinhphu.vn, trích dẫn thiếu năm/số hiệu nên không chọn` : 'không tìm thấy trên vbpl.vn và vanban.chinhphu.vn'}`);
       continue;
