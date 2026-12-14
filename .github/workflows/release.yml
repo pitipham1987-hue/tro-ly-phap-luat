@@ -15,7 +15,7 @@ on:
 jobs:
   build:
     runs-on: [self-hosted, windows, vn]
-    timeout-minutes: 180
+    timeout-minutes: 300
     defaults: { run: { shell: powershell } }
     env:
       SEED_CACHE: ${{ github.workspace }}\..\..\tlpl-seed-cache
@@ -72,6 +72,15 @@ jobs:
           $exe = (Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1).FullName
           powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe $exe
           if ($LASTEXITCODE -ne 0) { throw 'Kiểm thử cài đặt có mục lỗi' }
+      - name: Ảnh chụp kiểm thử (mã base64 để lập báo cáo)
+        if: always()
+        run: |
+          Get-ChildItem test-results -Recurse -Include *.png -ErrorAction SilentlyContinue | ForEach-Object {
+            $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            Write-Output "SHOT-BEGIN $($_.Name)"
+            for ($i = 0; $i -lt $b.Length; $i += 8000) { Write-Output ("SHOT " + $b.Substring($i, [Math]::Min(8000, $b.Length - $i))) }
+            Write-Output "SHOT-END $($_.Name)"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

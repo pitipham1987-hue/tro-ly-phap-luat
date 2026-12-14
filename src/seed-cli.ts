@@ -159,6 +159,9 @@ async function main() {
     for (const r of db.all('SELECT so_hieu, loai_ban_ghi, loai_an, nhom, cap_xet_xu, toa_an, ngay, ket_qua_nhom, truong_thieu, dieu_luat_trich, nguon_url, length(nhan_dinh) ln, length(noi_dung_an_le) lnd FROM vu_an')) console.log('REC', JSON.stringify(r));
     for (const r of db.all('SELECT so_hieu, ten, loai, ngay_ban_hanh, tinh_trang_hieu_luc, truong_thieu, nguon_url FROM van_ban LIMIT 5')) console.log('VB', JSON.stringify(r));
   }
+    // Mẫu kiểm tra chất lượng nhận dạng chữ (OCR): vài điều luật và đoạn án lệ lấy từ ảnh quét.
+    for (const r of db.all("SELECT so_hieu_van_ban, dieu, tieu_de, substr(noi_dung, 1, 420) nd FROM dieu_luat WHERE noi_dung LIKE '[Bản nhận dạng chữ (OCR)%' LIMIT 6")) console.log('OCRDIEU', JSON.stringify(r));
+    for (const r of db.all("SELECT so_hieu, substr(noi_dung_an_le, 1, 520) nd FROM vu_an WHERE noi_dung_an_le LIKE '[Bản nhận dạng chữ (OCR)%' LIMIT 3")) console.log('OCRANLE', JSON.stringify(r));
   console.log(JSON.stringify(stats, null, 2));
   db.close();
   if (!probe && !update && (!stats.dat_chi_tieu.vu_an || !stats.dat_chi_tieu.dieu_luat)) { console.error('CHƯA ĐẠT CHỈ TIÊU SEED'); process.exitCode = 2; }
