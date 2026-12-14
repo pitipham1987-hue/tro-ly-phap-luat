@@ -77,6 +77,12 @@ async function diag() {
       if (follow) for (const h of hrefs.filter((x) => follow.test(x)).slice(0, 3)) { const a = new URL(h.replace(/&amp;/g, '&'), r.url).toString(); if (!seen.has(a)) { seen.add(a); queue.push(a); } }
       const txt = htmlToText(r.text);
       console.log('TEXT', txt.length, JSON.stringify(txt.slice(0, max)));
+      const rawRe = process.env.DIAG_RAWRE ? new RegExp(process.env.DIAG_RAWRE, 'giu') : null;
+      if (rawRe) console.log('RAWRE', JSON.stringify([...new Set([...r.text.matchAll(rawRe)].map((m) => m[0]))].slice(0, 60)));
+      console.log('RAWINFO', JSON.stringify({ next_f: (r.text.match(/__next_f\.push/g) || []).length, next_data: /__NEXT_DATA__/.test(r.text), scripts: (r.text.match(/<script/gi) || []).length }));
+      const ri = r.text.search(/Điều\s*(?:<[^>]+>\s*)*1\s*(?:<[^>]+>\s*)*\./u);
+      if (ri >= 0) console.log('RAWSNIP', JSON.stringify(r.text.slice(Math.max(0, ri - 800), ri + 2500)));
+      for (const k of ['Tình trạng', 'hiệu lực', 'Số ký hiệu', 'Ngày ban hành']) { const j = r.text.indexOf(k); if (j >= 0) console.log('RAWKEY', k, JSON.stringify(r.text.slice(Math.max(0, j - 300), j + 600))); }
       const dieu = txt.search(/\n\s*Điều\s+1\s*\./u);
       if (dieu > 0) console.log('DIEU1', JSON.stringify(txt.slice(dieu, dieu + 1500)));
     } catch (e: any) { console.log('DIAG', u, 'LOI', e?.constructor?.name, e?.message); }

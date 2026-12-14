@@ -15,6 +15,10 @@ on:
         description: 'Biểu thức chọn liên kết để tải tiếp khi chẩn đoán'
         required: false
         default: ''
+      rawre:
+        description: 'Biểu thức tìm trong HTML thô khi chẩn đoán'
+        required: false
+        default: ''
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -29,6 +33,7 @@ jobs:
       DIAG_EXTRA: ${{ inputs.extra }}
       DIAG_GREP: ${{ inputs.grep }}
       DIAG_FOLLOW: ${{ inputs.follow }}
+      DIAG_RAWRE: ${{ inputs.rawre }}
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
