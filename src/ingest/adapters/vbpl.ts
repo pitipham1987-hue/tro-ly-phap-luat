@@ -122,7 +122,8 @@ export const CHU_DE_BO_SUNG: { ten: string; re: RegExp; toiDa: number }[] = [
 ];
 const LOAI_TRUNG_UONG = /^(bo-luat|luat|nghi-dinh|nghi-quyet|thong-tu|thong-tu-lien-tich|phap-lenh)-/;
 const DIA_PHUONG = /-(qd-ubnd|nq-hdnd|ct-ubnd|ubnd|hdnd)-/;
-const HET_HIEU_LUC = /hết hiệu lực|bãi bỏ|ngưng hiệu lực|chưa có hiệu lực/i;
+// "Hết hiệu lực một phần" vẫn còn phần lớn nội dung áp dụng: giữ lại, ứng dụng hiện cảnh báo hiệu lực khi trích dẫn.
+const HET_HIEU_LUC = /^(?!.*một phần).*(hết hiệu lực|bãi bỏ|ngưng hiệu lực|chưa có hiệu lực)/i;
 
 /** Chọn trang văn bản trung ương khớp chủ đề, mới nhất trước (năm lấy từ đường dẫn). */
 export function pickTopicUrls(urls: string[], re: RegExp, max: number): string[] {

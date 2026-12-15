@@ -218,6 +218,9 @@ async function main() {
   console.log(JSON.stringify(stats, null, 2));
   db.close();
   if (!probe && !update && (!stats.dat_chi_tieu.vu_an || !stats.dat_chi_tieu.dieu_luat)) { console.error('CHƯA ĐẠT CHỈ TIÊU SEED'); process.exitCode = 2; }
+  // Seed phải có bản ghi từ cả hai nguồn vụ án; nguồn nào trả 0 (ví dụ trang quá thời gian chờ) thì không đóng gói seed đó.
+  const thieuNguon = !probe && !update ? ['anle', 'congbobanan'].filter((n) => !byNguon.some((x: any) => x.nguon === n && Number(x.n) > 0)) : [];
+  if (thieuNguon.length) { console.error(`SEED THIẾU NGUỒN: ${thieuNguon.join(', ')}`); process.exitCode = 3; }
 }
 /** Chạy CLI. fetchImpl: dùng net.fetch của Electron (ngăn xếp mạng Chromium, chứng chỉ hệ thống Windows). */
 export async function runCli(fetchImpl?: typeof fetch) { FETCH = fetchImpl; await main(); }
