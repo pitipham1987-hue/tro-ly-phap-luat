@@ -29,7 +29,7 @@ async function checkLinks() {
   const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
   const rows = db.all(`SELECT * FROM (SELECT 'vu_an' bang, so_hieu, ten, nguon_url FROM vu_an UNION ALL
     SELECT 'dieu_luat', d.so_hieu_van_ban, CASE WHEN d.nguon = 'vanbanchinhphu' THEN coalesce(v.ten, '') ELSE d.dieu || '. ' || coalesce(d.tieu_de,'') END,
-      d.nguon_url FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu = d.so_hieu_van_ban AND v.nguon = d.nguon) ORDER BY random() LIMIT 5`);
+      d.nguon_url FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu = d.so_hieu_van_ban AND v.nguon = d.nguon) ORDER BY random() LIMIT ${Math.max(1, Number(process.env.LINK_SAMPLE || 5))}`);
   // Với vanban.chinhphu.vn, nội dung điều luật nằm trong tệp đính kèm (PDF, có khi phải OCR), trang chi tiết chỉ có
   // số hiệu và tên văn bản. Nên đối chiếu số hiệu + tên văn bản trên trang đó, không đối chiếu tiêu đề điều.
   // Nguồn vbpl.vn có toàn văn trên trang nên vẫn đối chiếu tiêu đề điều như cũ.
@@ -49,8 +49,13 @@ async function checkLinks() {
         let page = flat(htmlToText(res.text));
         if (/^https:\/\/vbpl\.vn\//.test(r.nguon_url)) { const d = parseVbplPage(res.text); page += ' ' + flat(`${d.so_hieu} ${d.text}`); }
         const so = flat(r.so_hieu).match(/\d+\/\d{4}\/[a-z0-9-]+|\d+\/\d{4}/)?.[0] || flat(r.so_hieu);
-        const tenOk = flat(r.ten).split(' ').filter((w) => w.length > 3).slice(0, 6).filter((w) => page.includes(w)).length >= 3;
-        ok = page.includes(so) && tenOk;
+        // Tên ngắn (ví dụ "Bộ Luật Dân sự") có ít từ dài, nên yêu cầu khớp min(3, số từ) từ có ít nhất 3 chữ cái,
+        // bỏ dấu câu và phần ngày trong ngoặc. Tên đầy đủ có mặt nguyên cụm trên trang (kể cả thẻ tiêu đề) cũng tính là khớp.
+        const tenSach = flat(r.ten).replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+        const words = tenSach.split(' ').filter((w) => w.length >= 3 && !/^\d+$/.test(w)).slice(0, 6);
+        const trang = page + ' ' + flat(title);
+        const tenOk = (!!tenSach && trang.includes(tenSach)) || (words.length > 0 && words.filter((w) => trang.includes(w)).length >= Math.min(3, words.length));
+        ok = (page + ' ' + flat(title)).includes(so) && tenOk;
         note = `lần ${lan}: so_hieu ${page.includes(so) ? 'khớp' : 'KHÔNG khớp'}, tên ${tenOk ? 'khớp' : 'KHÔNG khớp'}`
           + (ok ? '' : ` (trang dài ${page.length} ký tự, tiêu đề "${title}", đầu trang: ${page.slice(0, 200)})`);
       } catch (e: any) { note = `lần ${lan}: Lỗi tải: ` + (e?.message || e); }

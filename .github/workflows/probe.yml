@@ -27,6 +27,10 @@ on:
         description: 'Từ khóa thử ô tìm kiếm vanban.chinhphu.vn (cách nhau bởi |)'
         required: false
         default: ''
+      kiem_link:
+        description: 'So mau doi chieu link tren seed da luu (de trong = bo qua)'
+        required: false
+        default: ''
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -55,6 +59,16 @@ jobs:
         run: |
           npx electron dist/seed-electron.js --diag
           Get-Content $env:SEED_LOG -Encoding UTF8
+      - name: Doi chieu link tren seed da luu
+        if: ${{ inputs.kiem_link != '' }}
+        env:
+          LINK_SAMPLE: ${{ inputs.kiem_link }}
+        run: |
+          New-Item -ItemType Directory -Force seed | Out-Null
+          Copy-Item (Join-Path '${{ github.workspace }}\..\..\tlpl-seed-cache' 'seed.sqlite') seed\ -Force
+          npx electron dist/seed-electron.js --check-links; $code = $LASTEXITCODE
+          Get-Content seed\link-check.json -Encoding UTF8
+          Write-Output "check-links exit code: $code"
       - name: Thăm dò
         if: ${{ !inputs.chi_chan_doan }}
         run: |
