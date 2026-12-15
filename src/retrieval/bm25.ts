@@ -22,21 +22,25 @@ export class Bm25<T> {
   search(query: string, filter?: (x: T) => boolean, limit = 5): Hit<T>[] & { coverage?: number } {
     const q = [...new Set(tokenize(query))];
     const N = this.docs.length;
-    const out: (Hit<T> & { cov: number; cov2: number })[] = [];
+    // Độ phủ có trọng số: từ hiếm (hoặc không có trong kho) nặng hơn từ phổ biến.
+    const idfOf = (t: string) => { const df = this.df.get(t) || 0; return Math.log(1 + (N - df + 0.5) / (df + 0.5)); };
+    const out: (Hit<T> & { cov: number; cov2: number; covw: number })[] = [];
     for (const d of this.docs) {
       if (filter && !filter(d.item)) continue;
-      let s = 0; let hit = 0; let qUni = 0; let hitBi = 0; let qBi = 0;
+      let s = 0; let hit = 0; let qUni = 0; let hitBi = 0; let qBi = 0; let wHit = 0; let wAll = 0;
       for (const t of q) {
         const isUni = !t.includes('_'); if (isUni) qUni++; else qBi++;
+        const wt = idfOf(t); wAll += wt;
         const f = d.tf.get(t); if (!f) continue;
+        wHit += wt;
         if (isUni) hit++; else hitBi++;
         const df = this.df.get(t) || 0;
         const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
         s += idf * (f * (this.k1 + 1)) / (f + this.k1 * (1 - this.b + (this.b * d.len) / this.avg));
       }
-      if (s > 0) out.push({ item: d.item, score: s, cov: qUni ? hit / qUni : 0, cov2: qBi ? hitBi / qBi : 1 });
+      if (s > 0) out.push({ item: d.item, score: s, cov: qUni ? hit / qUni : 0, cov2: qBi ? hitBi / qBi : 1, covw: wAll ? wHit / wAll : 0 });
     }
     out.sort((a, b) => b.score - a.score);
-    return out.slice(0, limit).map((x) => ({ item: x.item, score: x.score, coverage: x.cov, coverage2: x.cov2 } as any));
+    return out.slice(0, limit).map((x) => ({ item: x.item, score: x.score, coverage: x.cov, coverage2: x.cov2, coverageW: x.covw } as any));
   }
 }

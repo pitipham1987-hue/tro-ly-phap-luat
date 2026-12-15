@@ -152,7 +152,7 @@ async function diagSearch() {
   const qs = [...buildSuggestions(db, rt).map((x: any) => 'GOIY ' + x.cau_hoi), ...(process.env.DIAG_Q || '').split('|').map((x) => x.trim()).filter(Boolean)];
   for (const q0 of qs) {
     const q = q0.replace(/^GOIY /, '');
-    const show = (h: any) => `${h.score.toFixed(2)} u=${h.coverage.toFixed(2)} b=${h.coverage2.toFixed(2)}`;
+    const show = (h: any) => `${h.score.toFixed(2)} u=${h.coverage.toFixed(2)} b=${h.coverage2.toFixed(2)} w=${h.coverageW.toFixed(2)}`;
     console.log('Q', q0);
     for (const h of rt.laws.search(q, undefined, 3) as any[]) console.log('  LAW', show(h), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
     for (const h of rt.cases.search(q, undefined, 3) as any[]) console.log('  CASE', show(h), String(h.item.so_hieu).slice(0, 50), String(h.item.ten).slice(0, 60));
