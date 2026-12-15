@@ -165,8 +165,10 @@ test('B7 dashboard: KPI và biểu đồ khớp SQLite', async () => {
   const chartSum = async (id: string) => (await page.locator(`[data-chart="${id}"] [data-n]`).evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.n)))).reduce((a, b) => a + b, 0);
   expect(await chartSum('loai_an')).toBe(want.tong_vu_an);
   expect(await chartSum('cap_xet_xu')).toBe(want.tong_vu_an);
-  const namRows = q(f, 'SELECT nam k, COUNT(*) n FROM vu_an WHERE nam IS NOT NULL GROUP BY nam');
+  // Biểu đồ năm có cột "Chưa xác định" cho vụ án không bóc được năm, nên tổng bằng toàn bộ vụ án.
+  const namRows = q(f, "SELECT COALESCE(CAST(nam AS TEXT),'Chưa xác định') k, COUNT(*) n FROM vu_an GROUP BY k");
   expect(await chartSum('nam')).toBe(namRows.reduce((a, x) => a + x.n, 0));
+  expect(await chartSum('nam')).toBe(want.tong_vu_an);
   await page.screenshot({ path: path.join(SHOTS, '09-dashboard.png'), fullPage: true });
 });
 
