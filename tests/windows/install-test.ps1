@@ -10,7 +10,17 @@ $dbFile = Join-Path $appData 'tro-ly-phap-luat.sqlite'
 function Find-Uninst { Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'Tr*Ph*p lu*t*' } | Select-Object -First 1 }
 
 # Không động vào dữ liệu thật của anh: nếu đã có bản cài hoặc dữ liệu thì dừng.
-if ((Test-Path $appData) -or (Find-Uninst)) { throw "Máy đã có ứng dụng hoặc thư mục $appData. Gỡ/di chuyển trước khi chạy kiểm thử cài đặt." }
+if (Test-Path $appData) { throw "Máy đã có thư mục dữ liệu $appData. Gỡ/di chuyển trước khi chạy kiểm thử cài đặt." }
+# Bản cài sót lại từ lần kiểm thử trước bị dừng giữa chừng (chưa có dữ liệu): gỡ im lặng, không đụng dữ liệu.
+$old = Find-Uninst
+if ($old) {
+  $oldUn = ($old.QuietUninstallString, $old.UninstallString | Where-Object { $_ } | Select-Object -First 1)
+  Write-Host "Gỡ bản cài sót lại: $oldUn"
+  $exeUn = if ($oldUn -match '^"([^"]+)"') { $Matches[1] } else { ($oldUn -split ' /')[0] }
+  Start-Process -FilePath $exeUn -ArgumentList '/S', '/currentuser' -Wait | Out-Null
+  Start-Sleep -Seconds 5
+  if (Find-Uninst) { throw 'Không gỡ được bản cài sót lại từ lần kiểm thử trước.' }
+}
 
 # 1. Không chạy với quyền admin (tiến trình hiện tại không ở mức High integrity)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -31,9 +41,10 @@ $start = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk
 # WScript.Shell đọc đường dẫn theo bảng mã ANSI nên trả đích rỗng với tên .lnk có dấu tiếng Việt.
 # Chép .lnk sang tên ASCII tạm rồi mới đọc đích.
 function Get-LnkTarget($path) {
-  $tmp = Join-Path $env:TEMP ('tlpl-lnk-' + [guid]::NewGuid().ToString('N') + '.lnk')
-  Copy-Item -LiteralPath $path $tmp -Force
-  try { return $sh.CreateShortcut($tmp).TargetPath } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+  # Dùng thẳng .NET để tránh lỗi đường dẫn 8.3 (THEDAT~1) của Remove-Item/Copy-Item.
+  $tmp = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'tlpl-lnk-' + [guid]::NewGuid().ToString('N') + '.lnk')
+  [IO.File]::Copy($path, $tmp, $true)
+  try { return $sh.CreateShortcut($tmp).TargetPath } finally { [IO.File]::Delete($tmp) }
 }
 # In ra mọi lối tắt có tên giống ứng dụng để chẩn đoán nếu sai tên hoặc sai đích.
 $deskDirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { $_ }
