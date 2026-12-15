@@ -13,6 +13,8 @@ function Find-Uninst { Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVe
 $backup = $null
 if (Test-Path $appData) {
   $backup = "$appData.cat-tam-$(Get-Date -Format yyyyMMddHHmmss)"
+  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -like '*TroLyPhapLuat*' -or $_.Path -like '*Tr*Ph*p lu*t*') }
+  if ($running) { throw "Ứng dụng đang chạy ($(@($running | ForEach-Object { "$($_.ProcessName) pid=$($_.Id)" }) -join ', ')), nên không cất được thư mục dữ liệu. Đóng ứng dụng rồi chạy lại." }
   Rename-Item -LiteralPath $appData -NewName (Split-Path $backup -Leaf)
   if ((Test-Path $appData) -or -not (Test-Path $backup)) { throw "Không cất được thư mục dữ liệu $appData (ứng dụng có đang mở không?)." }
   Write-Host "Đã cất dữ liệu thật sang $backup"
