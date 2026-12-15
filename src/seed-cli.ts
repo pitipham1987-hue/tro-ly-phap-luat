@@ -155,7 +155,9 @@ async function main() {
   const d = dashboard(db);
   const byNguon = db.all('SELECT nguon, COUNT(*) n FROM vu_an GROUP BY nguon').concat(db.all("SELECT nguon || ' (điều luật)' AS nguon, COUNT(*) n FROM dieu_luat GROUP BY nguon"), db.all("SELECT nguon || ' (văn bản)' AS nguon, COUNT(*) n FROM van_ban GROUP BY nguon"));
   const rejected = db.all('SELECT nguon, ly_do, COUNT(*) n FROM ban_ghi_loai GROUP BY nguon, ly_do ORDER BY n DESC');
-  const dup = db.all('SELECT so_hieu_chuan, nguon, COUNT(*) n FROM vu_an GROUP BY so_hieu_chuan, nguon HAVING n>1');
+  const dup = db.all('SELECT so_hieu_chuan, nguon, COUNT(*) n FROM vu_an GROUP BY so_hieu_chuan, nguon HAVING n>1')
+    .concat(db.all('SELECT so_hieu_van_ban, dieu, khoan, nguon, COUNT(*) n FROM dieu_luat GROUP BY so_hieu_van_ban, dieu, khoan, nguon HAVING n>1'))
+    .concat(db.all('SELECT so_hieu, nguon, COUNT(*) n FROM van_ban GROUP BY so_hieu, nguon HAVING n>1'));
   const noUrl = Number(db.get("SELECT (SELECT COUNT(*) FROM vu_an WHERE nguon_url='') + (SELECT COUNT(*) FROM dieu_luat WHERE nguon_url='') + (SELECT COUNT(*) FROM van_ban WHERE nguon_url='') AS n")!.n);
   const stats = { tao_luc: new Date().toISOString(), lan_chay: sum, kpi: d.kpi, theo_nguon: byNguon, bi_loai: rejected, trung_lap: dup.length, thieu_link_nguon: noUrl,
     dat_chi_tieu: { vu_an: d.kpi.tong_vu_an >= MIN_CASES, dieu_luat: d.kpi.tong_dieu_luat >= MIN_ARTICLES } };
