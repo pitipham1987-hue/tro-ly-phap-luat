@@ -27,6 +27,10 @@ on:
         description: 'Từ khóa thử ô tìm kiếm vanban.chinhphu.vn (cách nhau bởi |)'
         required: false
         default: ''
+      tim_kiem:
+        description: 'Cau hoi thu tim kiem tren seed da luu (ngan boi |; "goiy" = chi cau goi y)'
+        required: false
+        default: ''
       kiem_link:
         description: 'So mau doi chieu link tren seed da luu (de trong = bo qua)'
         required: false
@@ -59,6 +63,14 @@ jobs:
         run: |
           npx electron dist/seed-electron.js --diag
           Get-Content $env:SEED_LOG -Encoding UTF8
+      - name: Thu tim kiem tren seed da luu
+        if: ${{ inputs.tim_kiem != '' }}
+        env:
+          DIAG_Q: ${{ inputs.tim_kiem }}
+        run: |
+          New-Item -ItemType Directory -Force seed | Out-Null
+          Copy-Item (Join-Path '${{ github.workspace }}\..\..\tlpl-seed-cache' 'seed.sqlite') seed\ -Force
+          npx electron dist/seed-electron.js --diag-search
       - name: Doi chieu link tren seed da luu
         if: ${{ inputs.kiem_link != '' }}
         env:

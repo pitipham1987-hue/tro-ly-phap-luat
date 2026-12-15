@@ -143,7 +143,25 @@ async function diag() {
   }
 }
 
+/** Chẩn đoán tìm kiếm: in độ phủ âm tiết và cặp âm tiết của các kết quả đầu cho câu gợi ý và câu trong DIAG_Q. */
+async function diagSearch() {
+  const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
+  const { Retrievers } = await import('./retrieval/retrievers');
+  const { buildSuggestions } = await import('./main/suggestions');
+  const rt = new Retrievers(db);
+  const qs = [...buildSuggestions(db, rt).map((x: any) => 'GOIY ' + x.cau_hoi), ...(process.env.DIAG_Q || '').split('|').map((x) => x.trim()).filter(Boolean)];
+  for (const q0 of qs) {
+    const q = q0.replace(/^GOIY /, '');
+    const show = (h: any) => `${h.score.toFixed(2)} u=${h.coverage.toFixed(2)} b=${h.coverage2.toFixed(2)}`;
+    console.log('Q', q0);
+    for (const h of rt.laws.search(q, undefined, 3) as any[]) console.log('  LAW', show(h), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
+    for (const h of rt.cases.search(q, undefined, 3) as any[]) console.log('  CASE', show(h), String(h.item.so_hieu).slice(0, 50), String(h.item.ten).slice(0, 60));
+  }
+  db.close();
+}
+
 async function main() {
+  if (args.includes('--diag-search')) return diagSearch();
   if (args.includes('--diag')) return diag();
   if (args.includes('--check-links')) return checkLinks();
   fs.mkdirSync(outDir, { recursive: true });
