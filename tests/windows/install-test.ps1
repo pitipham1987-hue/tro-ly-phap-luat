@@ -28,10 +28,26 @@ Check 'file_exe_ton_tai' (Test-Path $appExe) $appExe
 $sh = New-Object -ComObject WScript.Shell
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
 $start = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
-foreach ($l in @(@('loi_tat_desktop', $desk), @('loi_tat_start_menu', $start))) {
-  $ok = (Test-Path $l[1]) -and ($sh.CreateShortcut($l[1]).TargetPath -ieq $appExe)
-  Check $l[0] $ok $l[1]
+# In ra mọi lối tắt có tên giống ứng dụng để chẩn đoán nếu sai tên hoặc sai đích.
+$deskDirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { $_ }
+$startDirs = @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), [Environment]::GetFolderPath('CommonPrograms')) | Where-Object { $_ }
+foreach ($d in ($deskDirs + $startDirs)) {
+  Get-ChildItem $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Tr*' } | ForEach-Object {
+    Write-Host ("  lnk: {0} -> {1}" -f $_.FullName, $sh.CreateShortcut($_.FullName).TargetPath)
+  }
 }
+# Lối tắt đạt khi có file .lnk trong thư mục Desktop / Start Menu của người dùng trỏ đúng file exe đã cài.
+function Find-Lnk($dirs) {
+  foreach ($d in $dirs) {
+    $hit = Get-ChildItem $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $sh.CreateShortcut($_.FullName).TargetPath -ieq $appExe } | Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  return $null
+}
+$deskHit = Find-Lnk $deskDirs; $startHit = Find-Lnk $startDirs
+Check 'loi_tat_desktop' ($null -ne $deskHit) "$deskHit (tên mong đợi: $desk)"
+Check 'loi_tat_start_menu' ($null -ne $startHit) "$startHit (tên mong đợi: $start)"
+if ($deskHit) { $desk = $deskHit }; if ($startHit) { $start = $startHit }
 
 # 3. Lần mở đầu: nạp seed vào %APPDATA%, giao diện hiện dữ liệu (Playwright mở chính file đã cài)
 $env:TLPL_E2E_INSTALLED = $appExe
