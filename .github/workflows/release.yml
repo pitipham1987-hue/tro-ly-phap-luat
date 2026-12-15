@@ -8,6 +8,10 @@ on:
         type: choice
         options: [dung_lai, tao_moi]
         default: dung_lai
+      bo_qua_a:
+        description: 'Bo qua kiem thu A (chi dung khi A da dat o lan chay truoc tren cung seed)'
+        type: boolean
+        default: false
       install_test:
         description: 'Chạy kiểm thử cài đặt/gỡ (nhóm C)'
         type: boolean
@@ -43,6 +47,7 @@ jobs:
             Copy-Item (Join-Path $env:SEED_CACHE '*') seed\ -Force
           }
       - name: Kiểm thử A - chạy cập nhật 2 lần không trùng, link nguồn khớp
+        if: ${{ !inputs.bo_qua_a }}
         run: |
           Copy-Item seed\seed.sqlite seed\seed.before-update.sqlite -Force
           npx electron dist/seed-electron.js --update; Copy-Item seed\update-stats.json seed\update-1.json -Force
@@ -59,8 +64,20 @@ jobs:
           Move-Item seed\seed.before-update.sqlite seed\seed.sqlite -Force
       - name: Build bộ cài
         run: |
+          # electron-builder unpacks winCodeSign (rcedit) and the archive holds 2 macOS symlinks. Without Developer Mode,
+          # Windows refuses symlinks and the unpack fails. Unpack once into the cache and ignore only those 2 macOS files.
+          $wcs = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\winCodeSign\winCodeSign-2.6.0'
+          if (-not (Test-Path (Join-Path $wcs 'rcedit-x64.exe'))) {
+            New-Item -ItemType Directory -Force $wcs | Out-Null
+            $arc = Join-Path $env:RUNNER_TEMP 'winCodeSign-2.6.0.7z'
+            Invoke-WebRequest -UseBasicParsing 'https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z' -OutFile $arc
+            & node_modules\7zip-bin\win\x64\7za.exe x -snld -bd -y $arc "-o$wcs" | Out-Null
+            if (-not (Test-Path (Join-Path $wcs 'rcedit-x64.exe'))) { throw 'winCodeSign unpack failed' }
+          }
           npm run dist
+          if ($LASTEXITCODE -ne 0) { throw "electron-builder failed (exit $LASTEXITCODE)" }
           $exe = Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Installer exe not found' }
           (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $exe.Name | Set-Content -Encoding ascii "$($exe.FullName).sha256"
           Get-Content "$($exe.FullName).sha256"
       - name: Kiểm thử B - Playwright trên bản đóng gói
