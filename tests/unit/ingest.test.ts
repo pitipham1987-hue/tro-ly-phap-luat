@@ -150,3 +150,19 @@ test('OCR thật: nhận dạng tiếng Việt từ trang ảnh quét (cần res
     assert.deepEqual(splitArticles(text).map((x) => x.dieu), ['Điều 328', 'Điều 329']);
   } finally { await e.close(); }
 });
+
+import { pickTopicUrls, CHU_DE_BO_SUNG } from '../../src/ingest/adapters/vbpl';
+test('chủ đề đất đai: chỉ chọn văn bản trung ương, mới nhất trước, bỏ văn bản địa phương', () => {
+  const b = 'https://vbpl.vn/van-ban/chi-tiet/';
+  const urls = [
+    'luat-dat-dai-so-13-2003-qh11--1', 'luat-dat-dai-so-31-2024-qh15--177815',
+    'nghi-dinh-so-102-2024-nd-cp-quy-dinh-chi-tiet-thi-hanh-mot-so-dieu-cua-luat-dat-dai--169363',
+    'quyet-dinh-so-33-2024-qd-ubnd-quy-dinh-chi-tiet-cua-luat-dat-dai-tren-dia-ban-tinh-x--2',
+    'nghi-quyet-so-20-2026-nq-hdnd-tai-san-gan-lien-voi-dat-thu-hoi--3', 'luat-nha-o-so-27-2023-qh15--4',
+  ].map((x) => b + x);
+  const re = CHU_DE_BO_SUNG[0].re;
+  const got = pickTopicUrls(urls, re, 12).map((u) => u.slice(b.length));
+  assert.deepEqual(got.slice(0, 2).sort(), ['luat-dat-dai-so-31-2024-qh15--177815', 'nghi-dinh-so-102-2024-nd-cp-quy-dinh-chi-tiet-thi-hanh-mot-so-dieu-cua-luat-dat-dai--169363'].sort());
+  assert.equal(got[2], 'luat-dat-dai-so-13-2003-qh11--1');
+  assert.ok(!got.some((x) => /ubnd|hdnd|nha-o/.test(x)));
+});
