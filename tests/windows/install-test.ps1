@@ -28,18 +28,25 @@ Check 'file_exe_ton_tai' (Test-Path $appExe) $appExe
 $sh = New-Object -ComObject WScript.Shell
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
 $start = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$name.lnk"
+# WScript.Shell đọc đường dẫn theo bảng mã ANSI nên trả đích rỗng với tên .lnk có dấu tiếng Việt.
+# Chép .lnk sang tên ASCII tạm rồi mới đọc đích.
+function Get-LnkTarget($path) {
+  $tmp = Join-Path $env:TEMP ('tlpl-lnk-' + [guid]::NewGuid().ToString('N') + '.lnk')
+  Copy-Item -LiteralPath $path $tmp -Force
+  try { return $sh.CreateShortcut($tmp).TargetPath } finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+}
 # In ra mọi lối tắt có tên giống ứng dụng để chẩn đoán nếu sai tên hoặc sai đích.
 $deskDirs = @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) | Where-Object { $_ }
 $startDirs = @((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'), [Environment]::GetFolderPath('CommonPrograms')) | Where-Object { $_ }
 foreach ($d in ($deskDirs + $startDirs)) {
   Get-ChildItem $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Tr*' } | ForEach-Object {
-    Write-Host ("  lnk: {0} -> {1}" -f $_.FullName, $sh.CreateShortcut($_.FullName).TargetPath)
+    Write-Host ("  lnk: {0} -> {1}" -f $_.FullName, (Get-LnkTarget $_.FullName))
   }
 }
 # Lối tắt đạt khi có file .lnk trong thư mục Desktop / Start Menu của người dùng trỏ đúng file exe đã cài.
 function Find-Lnk($dirs) {
   foreach ($d in $dirs) {
-    $hit = Get-ChildItem $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { $sh.CreateShortcut($_.FullName).TargetPath -ieq $appExe } | Select-Object -First 1
+    $hit = Get-ChildItem $d -Recurse -Filter '*.lnk' -ErrorAction SilentlyContinue | Where-Object { (Get-LnkTarget $_.FullName) -ieq $appExe } | Select-Object -First 1
     if ($hit) { return $hit.FullName }
   }
   return $null
