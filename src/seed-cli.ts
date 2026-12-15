@@ -38,12 +38,20 @@ async function checkLinks() {
   const out: any[] = [];
   for (const r of rows) {
     let ok = false; let note = '';
-    try {
-      const page = flat(htmlToText((await f.get(r.nguon_url)).text));
-      const so = flat(r.so_hieu).match(/\d+\/\d{4}\/[a-z0-9-]+|\d+\/\d{4}/)?.[0] || flat(r.so_hieu);
-      const tenOk = flat(r.ten).split(' ').filter((w) => w.length > 3).slice(0, 6).filter((w) => page.includes(w)).length >= 3;
-      ok = page.includes(so) && tenOk; note = `so_hieu ${page.includes(so) ? 'khớp' : 'KHÔNG khớp'}, tên ${tenOk ? 'khớp' : 'KHÔNG khớp'}`;
-    } catch (e: any) { note = 'Lỗi tải: ' + (e?.message || e); }
+    // Tải tối đa 2 lần (lần 2 sau 15 giây) để phân biệt trang lỗi tạm thời với link sai thật; ghi lại độ dài và tiêu đề trang.
+    for (let lan = 1; lan <= 2 && !ok; lan++) {
+      try {
+        if (lan > 1) await new Promise((res) => setTimeout(res, 15000));
+        const res = await f.get(r.nguon_url);
+        const title = (res.text.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || '').trim().slice(0, 120);
+        const page = flat(htmlToText(res.text));
+        const so = flat(r.so_hieu).match(/\d+\/\d{4}\/[a-z0-9-]+|\d+\/\d{4}/)?.[0] || flat(r.so_hieu);
+        const tenOk = flat(r.ten).split(' ').filter((w) => w.length > 3).slice(0, 6).filter((w) => page.includes(w)).length >= 3;
+        ok = page.includes(so) && tenOk;
+        note = `lần ${lan}: so_hieu ${page.includes(so) ? 'khớp' : 'KHÔNG khớp'}, tên ${tenOk ? 'khớp' : 'KHÔNG khớp'}`
+          + (ok ? '' : ` (trang dài ${page.length} ký tự, tiêu đề "${title}", đầu trang: ${page.slice(0, 200)})`);
+      } catch (e: any) { note = `lần ${lan}: Lỗi tải: ` + (e?.message || e); }
+    }
     out.push({ ...r, ok, note });
   }
   fs.writeFileSync(path.join(outDir, 'link-check.json'), JSON.stringify(out, null, 2));
