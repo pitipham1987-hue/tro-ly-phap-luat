@@ -28,7 +28,11 @@ const MIN_CASES = 30; const MIN_ARTICLES = 50;
 async function checkLinks() {
   const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
   const rows = db.all(`SELECT * FROM (SELECT 'vu_an' bang, so_hieu, ten, nguon_url FROM vu_an UNION ALL
-    SELECT 'dieu_luat', so_hieu_van_ban, dieu || '. ' || coalesce(tieu_de,''), nguon_url FROM dieu_luat) ORDER BY random() LIMIT 5`);
+    SELECT 'dieu_luat', d.so_hieu_van_ban, CASE WHEN d.nguon = 'vanbanchinhphu' THEN coalesce(v.ten, '') ELSE d.dieu || '. ' || coalesce(d.tieu_de,'') END,
+      d.nguon_url FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu = d.so_hieu_van_ban AND v.nguon = d.nguon) ORDER BY random() LIMIT 5`);
+  // Với vanban.chinhphu.vn, nội dung điều luật nằm trong tệp đính kèm (PDF, có khi phải OCR), trang chi tiết chỉ có
+  // số hiệu và tên văn bản. Nên đối chiếu số hiệu + tên văn bản trên trang đó, không đối chiếu tiêu đề điều.
+  // Nguồn vbpl.vn có toàn văn trên trang nên vẫn đối chiếu tiêu đề điều như cũ.
   const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
   const flat = (x: string) => stripDiacritics(String(x || '')).toLowerCase().replace(/\s+/g, ' ');
   const out: any[] = [];
