@@ -12,7 +12,7 @@ import { PoliteFetcher } from './ingest/http';
 import { createOcr, findOcrLangDir } from './ingest/ocr';
 import { htmlToText, stripDiacritics } from './shared/text';
 import { pdfToText } from './ingest/pdf';
-import { decodeNextFlight } from './ingest/adapters/vbpl';
+import { decodeNextFlight, parseVbplPage } from './ingest/adapters/vbpl';
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -44,7 +44,10 @@ async function checkLinks() {
         if (lan > 1) await new Promise((res) => setTimeout(res, 15000));
         const res = await f.get(r.nguon_url);
         const title = (res.text.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || '').trim().slice(0, 120);
-        const page = flat(htmlToText(res.text));
+        // vbpl.vn là trang Next.js: số hiệu và toàn văn nằm trong dữ liệu nhúng của chính trang, không nằm trong HTML hiển thị.
+        // Dùng cùng bộ đọc như khi thu thập để lấy nội dung trang, rồi mới đối chiếu.
+        let page = flat(htmlToText(res.text));
+        if (/^https:\/\/vbpl\.vn\//.test(r.nguon_url)) { const d = parseVbplPage(res.text); page += ' ' + flat(`${d.so_hieu} ${d.text}`); }
         const so = flat(r.so_hieu).match(/\d+\/\d{4}\/[a-z0-9-]+|\d+\/\d{4}/)?.[0] || flat(r.so_hieu);
         const tenOk = flat(r.ten).split(' ').filter((w) => w.length > 3).slice(0, 6).filter((w) => page.includes(w)).length >= 3;
         ok = page.includes(so) && tenOk;
