@@ -9,8 +9,22 @@ $appData = Join-Path $env:APPDATA 'TroLyPhapLuat'
 $dbFile = Join-Path $appData 'tro-ly-phap-luat.sqlite'
 function Find-Uninst { Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'Tr*Ph*p lu*t*' } | Select-Object -First 1 }
 
-# Không động vào dữ liệu thật của anh: nếu đã có bản cài hoặc dữ liệu thì dừng.
-if (Test-Path $appData) { throw "Máy đã có thư mục dữ liệu $appData. Gỡ/di chuyển trước khi chạy kiểm thử cài đặt." }
+# Dữ liệu thật của anh (theo lựa chọn của anh ngày 15/12): đổi tên để cất đi, kiểm thử xong trả lại đúng chỗ.
+$backup = $null
+if (Test-Path $appData) {
+  $backup = "$appData.cat-tam-$(Get-Date -Format yyyyMMddHHmmss)"
+  Rename-Item -LiteralPath $appData -NewName (Split-Path $backup -Leaf)
+  if ((Test-Path $appData) -or -not (Test-Path $backup)) { throw "Không cất được thư mục dữ liệu $appData (ứng dụng có đang mở không?)." }
+  Write-Host "Đã cất dữ liệu thật sang $backup"
+}
+function Restore-UserData {
+  if (-not $backup) { return }
+  # Thư mục do kiểm thử tạo ra (nếu còn) chỉ chứa dữ liệu kiểm thử: xóa rồi đưa dữ liệu thật về.
+  if (Test-Path $appData) { Remove-Item -LiteralPath $appData -Recurse -Force }
+  Rename-Item -LiteralPath $backup -NewName (Split-Path $appData -Leaf)
+  Write-Host "Đã trả dữ liệu thật về $appData"
+}
+try {
 # Bản cài sót lại từ lần kiểm thử trước bị dừng giữa chừng (chưa có dữ liệu): gỡ im lặng, không đụng dữ liệu.
 $old = Find-Uninst
 if ($old) {
@@ -93,6 +107,8 @@ Check 'go_xoa_thu_muc_cai' (-not (Test-Path $appExe)) $inst
 Check 'go_xoa_loi_tat' (-not (Test-Path $desk) -and -not (Test-Path $start)) ''
 Check 'go_xoa_khoi_apps_features' ($null -eq (Find-Uninst)) ''
 Check 'go_xoa_du_lieu_khi_chon_co' (-not (Test-Path $appData)) $appData
+} finally { Restore-UserData }
+if ($backup) { Check 'tra_lai_du_lieu_that' ((Test-Path $dbFile) -or (Test-Path $appData)) $appData }
 
 New-Item -ItemType Directory -Force (Split-Path $OutFile) | Out-Null
 $results | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 $OutFile
