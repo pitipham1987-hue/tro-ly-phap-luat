@@ -34,7 +34,8 @@ async function checkLinks() {
   // số hiệu và tên văn bản. Nên đối chiếu số hiệu + tên văn bản trên trang đó, không đối chiếu tiêu đề điều.
   // Nguồn vbpl.vn có toàn văn trên trang nên vẫn đối chiếu tiêu đề điều như cũ.
   const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
-  const flat = (x: string) => stripDiacritics(String(x || '')).toLowerCase().replace(/\s+/g, ' ');
+  // Trang công bố bản án có khi viết "515/2025/DS - ST", nên bỏ khoảng trắng quanh "/" và "-" trước khi so.
+  const flat = (x: string) => stripDiacritics(String(x || '')).toLowerCase().replace(/\s+/g, ' ').replace(/\s*([/-])\s*/g, '$1');
   const out: any[] = [];
   for (const r of rows) {
     let ok = false; let note = '';
