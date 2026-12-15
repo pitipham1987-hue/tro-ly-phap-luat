@@ -1,4 +1,4 @@
-# Kiểm thử nhóm C trên Windows: cài không cần admin, lối tắt, dữ liệu ở lần mở đầu, cài đè giữ dữ liệu, gỡ sạch.
+﻿# Kiểm thử nhóm C trên Windows: cài không cần admin, lối tắt, dữ liệu ở lần mở đầu, cài đè giữ dữ liệu, gỡ sạch.
 # Chạy: powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe release\TroLyPhapLuat-Setup-1.0.0.exe
 param([Parameter(Mandatory = $true)][string]$Exe, [string]$OutFile = "test-results\install-test.json")
 $ErrorActionPreference = 'Stop'

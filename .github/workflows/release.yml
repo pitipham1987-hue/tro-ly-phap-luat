@@ -36,7 +36,7 @@ jobs:
           if ('${{ inputs.seed }}' -eq 'tao_moi' -or -not (Test-Path $cached)) {
             npx electron dist/seed-electron.js; $code = $LASTEXITCODE
             Get-Content $env:SEED_LOG -Encoding UTF8 -Tail 200
-            if ($code -ne 0) { throw "Tạo seed thất bại hoặc chưa đạt chỉ tiêu (exit $code)" }
+            if ($code -ne 0) { throw "Seed failed or below minimum (exit $code)" }
             Copy-Item seed\seed.sqlite, seed\seed-stats.json $env:SEED_CACHE -Force
           } else {
             New-Item -ItemType Directory -Force seed | Out-Null
@@ -49,12 +49,12 @@ jobs:
           npx electron dist/seed-electron.js --update; Copy-Item seed\update-stats.json seed\update-2.json -Force
           $u2 = Get-Content seed\update-2.json -Raw | ConvertFrom-Json
           $moi2 = ($u2.lan_chay.stats | Measure-Object -Property moi -Sum).Sum
-          if ($u2.trung_lap -ne 0) { throw "Có bản ghi trùng: $($u2.trung_lap)" }
-          if ($moi2 -ne 0) { throw "Lần cập nhật thứ 2 vẫn thêm $moi2 bản ghi mới" }
+          if ($u2.trung_lap -ne 0) { throw "Duplicate records: $($u2.trung_lap)" }
+          if ($moi2 -ne 0) { throw "Second update run still added $moi2 new records" }
           npx electron dist/seed-electron.js --check-links; $code = $LASTEXITCODE
           Get-Content seed\link-check.json -Encoding UTF8
-          if ($code -ne 0) { throw 'Link nguồn không khớp số hiệu/tên' }
-          # Seed đóng gói là bản trước khi chạy thử cập nhật
+          if ($code -ne 0) { throw 'Source links do not match so hieu/ten' }
+          # Package the seed from before the update test runs
           Move-Item seed\seed.before-update.sqlite seed\seed.sqlite -Force
       - name: Build bộ cài
         run: |
@@ -72,7 +72,7 @@ jobs:
         run: |
           $exe = (Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1).FullName
           powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe $exe
-          if ($LASTEXITCODE -ne 0) { throw 'Kiểm thử cài đặt có mục lỗi' }
+          if ($LASTEXITCODE -ne 0) { throw 'Install test has failed items' }
       - name: Ảnh chụp kiểm thử (mã base64 để lập báo cáo)
         if: always()
         run: |

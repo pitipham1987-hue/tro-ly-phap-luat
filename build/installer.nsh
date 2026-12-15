@@ -1,4 +1,4 @@
-; Khi gỡ cài đặt (không phải cài đè bản mới): hỏi người dùng có xóa dữ liệu đã thu thập hay không.
+﻿; Khi gỡ cài đặt (không phải cài đè bản mới): hỏi người dùng có xóa dữ liệu đã thu thập hay không.
 ; Gỡ im lặng (/S) mặc định GIỮ dữ liệu; thêm tham số /XOADULIEU để xóa (dùng cho kiểm thử tự động).
 !macro customUnInstall
   ${ifNot} ${isUpdated}
