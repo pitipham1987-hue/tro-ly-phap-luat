@@ -9,6 +9,10 @@ export interface LawRow extends Row { id: number; so_hieu_van_ban: string; dieu:
 export interface CaseRow extends Row { id: number; so_hieu: string; loai_ban_ghi: string; ten: string; loai_an: string; nhom: string; cap_xet_xu: string; toa_an: string; nam: number | null; ket_qua: string; tom_tat: string; noi_dung_an_le: string; nhan_dinh: string; dieu_luat_trich: string; nguon_url: string }
 
 export const MIN_COVERAGE = 0.5; // ít nhất một nửa từ khóa câu hỏi phải xuất hiện
+// Độ phủ có trọng số idf (từ hiếm nặng hơn, từ không có trong kho cũng tính). Đo trên seed thật ngày 15/12/2026:
+// câu hỏi ngoài dữ liệu có kết quả tốt nhất 0,16–0,47; câu hỏi có trong dữ liệu có kết quả tốt nhất 0,57–1,00.
+export const MIN_TOP_WEIGHTED = 0.5; // kết quả tốt nhất phải đạt mức này, nếu không thì trả lời "không tìm thấy"
+export const MIN_HIT_WEIGHTED = 0.3; // từng thẻ phụ phải đạt mức này
 
 export class Retrievers {
   laws = new Bm25<LawRow>();
@@ -33,11 +37,11 @@ export class Retrievers {
 
   searchCases(q: string, scope: PhamVi, limit = 3) {
     const f = (r: CaseRow) => scope === 'tat_ca' ? true : r.nhom === scope;
-    return this.cases.search(q, f, limit).filter((h: any) => h.coverage >= MIN_COVERAGE);
+    return this.cases.search(q, f, limit).filter((h: any) => h.coverage >= MIN_COVERAGE && h.coverageW >= MIN_HIT_WEIGHTED);
   }
 
   searchLaws(q: string, limit = 4) {
-    return this.laws.search(q, undefined, limit).filter((h: any) => h.coverage >= MIN_COVERAGE);
+    return this.laws.search(q, undefined, limit).filter((h: any) => h.coverage >= MIN_COVERAGE && h.coverageW >= MIN_HIT_WEIGHTED);
   }
 
   /** Điều luật mà vụ án viện dẫn và đã có trong kho. */

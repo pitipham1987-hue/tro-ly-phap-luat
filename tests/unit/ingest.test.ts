@@ -98,6 +98,10 @@ test('agent: trả lời có căn cứ, lọc phạm vi, không tìm thấy thì
   const c = buildAnswer(rt, 'quy trình cấp phép phóng vệ tinh địa tĩnh', 'tat_ca');
   assert.equal(c.found, false);
   assert.equal(c.markdown, NOT_FOUND);
+  // Câu hỏi đời thường trùng vài âm tiết phổ biến với kho (máy, xe, nhà...) vẫn phải trả lời "không tìm thấy".
+  for (const q of ['Cách nấu phở bò ngon tại nhà', 'Cách thay dầu xe máy', 'Lãi suất tiền gửi ngân hàng năm nay là bao nhiêu']) {
+    assert.equal(buildAnswer(rt, q, 'tat_ca').found, false, q);
+  }
   const d = buildAnswer(rt, 'trộm cắp tài sản xe máy', 'hinh_su');
   const l173 = d.luat.find((l) => l.dieu === 'Điều 173');
   assert.ok(l173 && l173.canh_bao_hieu_luc, 'cảnh báo văn bản hết hiệu lực một phần');

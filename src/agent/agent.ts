@@ -3,6 +3,7 @@
 import type { AgentAnswer, CardVanBan, CardVuAn, KinhNghiem, PhamVi } from '../shared/types';
 import { OCR_NOTE, isOcr, splitSentences, stripOcrTag, tokenize } from '../shared/text';
 import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
+import { MIN_TOP_WEIGHTED } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
 
 export const NOT_FOUND = 'Không tìm thấy căn cứ phù hợp trong kho dữ liệu.';
@@ -42,8 +43,11 @@ export function caseCard(r: CaseRow): CardVuAn {
 }
 
 export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): AgentAnswer {
-  const caseHits = rt.searchCases(question, scope, 3);
-  const lawHits = rt.searchLaws(question, 3);
+  let caseHits = rt.searchCases(question, scope, 3);
+  let lawHits = rt.searchLaws(question, 3);
+  // Chỉ trả lời khi có ít nhất một kết quả khớp đủ mạnh; nếu không, các kết quả yếu chỉ là trùng từ ngẫu nhiên.
+  const best = Math.max(0, ...[...caseHits, ...lawHits].map((h: any) => h.coverageW ?? 0));
+  if (best < MIN_TOP_WEIGHTED) { caseHits = []; lawHits = []; }
   const cases = caseHits.map((h) => h.item);
   const laws: LawRow[] = [];
   for (const h of lawHits) laws.push(h.item);
