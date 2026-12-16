@@ -22,13 +22,15 @@ function q(file: string, sql: string, params: any[] = []): any[] {
 }
 
 interface Run { app: ElectronApplication; page: Page; dir: string; errors: string[] }
+// Máy chạy kiểm thử có thể đang khóa màn hình hoặc cửa sổ bị che: không để Chromium ngừng vẽ, nếu không ảnh chụp sẽ quá thời gian chờ.
+const NO_THROTTLE = ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion'];
 async function launch(extraEnv: Record<string, string> = {}): Promise<Run> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tlpl-e2e-'));
   fs.copyFileSync(DB_SRC, path.join(dir, 'tro-ly-phap-luat.sqlite'));
   const env = { ...process.env, TLPL_USER_DATA: dir, TLPL_NO_AUTO_UPDATE: '1', ...extraEnv } as Record<string, string>;
   const app = process.env.TLPL_E2E_EXE
-    ? await electron.launch({ executablePath: process.env.TLPL_E2E_EXE, env })
-    : await electron.launch({ args: [path.join(ROOT, 'dist/main.js'), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env });
+    ? await electron.launch({ executablePath: process.env.TLPL_E2E_EXE, args: NO_THROTTLE, env })
+    : await electron.launch({ args: [path.join(ROOT, 'dist/main.js'), ...NO_THROTTLE, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], env });
   const page = await app.firstWindow();
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
