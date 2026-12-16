@@ -2,7 +2,7 @@
 import { decodeEntities, htmlToText, normSoHieu, normalize, withOcrTag } from '../../shared/text';
 import { pdfTextOrOcr } from './common';
 import { pdfToText } from '../pdf';
-import { lawKey, splitArticles } from './vbpl';
+import { isBoLuat, lawKey, splitArticles } from './vbpl';
 import type { Adapter, IngestContext } from '../types';
 
 export const VBCP_BASE = 'https://vanban.chinhphu.vn';
@@ -77,7 +77,7 @@ async function fillMissingLaws(ctx: IngestContext) {
     const g = byLaw.get(k) || { luat: c.luat, dieu: new Set<string>() };
     g.dieu.add(c.dieu); byLaw.set(k, g);
   }
-  const done = new Map<string, { so_hieu: string; arts: ReturnType<typeof splitArticles>; url: string; ocr: boolean } | null>();
+  const done = new Map<string, { so_hieu: string; arts: ReturnType<typeof splitArticles>; url: string; ocr: boolean; full?: boolean } | null>();
   for (const law of [...byLaw.values()].slice(0, 10)) {
     const { kw, nam } = lawKey(law.luat);
     if (!/^(Bộ luật|Luật|Pháp lệnh)\s/iu.test(kw) || kw.length < 8) continue;
@@ -110,7 +110,12 @@ async function fillMissingLaws(ctx: IngestContext) {
           co_quan: /QH\d+/.test(r.so_hieu) ? 'Quốc hội' : '', ngay_ban_hanh: r.ngay, ngay_hieu_luc: '', tinh_trang_hieu_luc: '', nguon: 'vanbanchinhphu', nguon_url: r.url,
           noi_dung_trich: text ? (ocr ? withOcrTag(text.slice(0, 2000)) : text.slice(0, 2000)) : r.trich_yeu, truong_thieu: ['Tình trạng hiệu lực', 'Ngày hiệu lực', ...(text ? [] : ['Toàn văn (không bóc được chữ từ tệp đính kèm)'])],
         });
-        d = { so_hieu: r.so_hieu, arts: text ? splitArticles(text) : [], url: r.url, ocr };
+        d = { so_hieu: r.so_hieu, arts: text ? splitArticles(text) : [], url: r.url, ocr, full: isBoLuat(r.trich_yeu) };
+        // Bộ luật: lấy trọn mọi điều tách được.
+        if (d.full) {
+          ctx.log(`vbcp: ${d.so_hieu} lấy trọn ${d.arts.length} điều`);
+          for (const a of d.arts) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: d.ocr ? withOcrTag(a.noi_dung) : a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: d.url });
+        }
       }
       done.set(r.url, d);
     }
@@ -118,6 +123,7 @@ async function fillMissingLaws(ctx: IngestContext) {
     ctx.mapLaw(law.luat, d.so_hieu);
     for (const w of law.dieu) {
       const a = d.arts.find((x) => x.dieu === w.replace(/\s+/g, ' '));
+      if (a && d.full) continue; // đã lấy trọn ở trên
       if (a) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: d.ocr ? withOcrTag(a.noi_dung) : a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: d.url });
       else ctx.reject(d.url, `Không tách được ${w} trong ${d.so_hieu}`);
     }

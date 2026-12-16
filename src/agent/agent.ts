@@ -5,6 +5,7 @@ import { OCR_NOTE, isOcr, splitSentences, stripOcrTag, tokenize } from '../share
 import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
 import { MIN_TOP_WEIGHTED } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
+import { queryVariants } from '../retrieval/query';
 
 export const NOT_FOUND = 'Không tìm thấy căn cứ phù hợp trong kho dữ liệu.';
 
@@ -60,7 +61,7 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): Ag
     const src = c.noi_dung_an_le ? { t: c.noi_dung_an_le, p: 'Nội dung án lệ' } : c.nhan_dinh ? { t: c.nhan_dinh, p: 'Nhận định của Tòa' } : null;
     if (!src) continue;
     const ocr = isOcr(src.t);
-    for (const s of bestSentences(stripOcrTag(src.t), question, 2)) kn.push({ vu_an_id: c.id, so_hieu: c.so_hieu, phan: src.p, diem: s, ...(ocr ? { ocr } : {}) });
+    for (const s of bestSentences(stripOcrTag(src.t), queryVariants(question).join(' '), 2)) kn.push({ vu_an_id: c.id, so_hieu: c.so_hieu, phan: src.p, diem: s, ...(ocr ? { ocr } : {}) });
   }
   const luat = laws.map(lawCard);
   const vu_an = cases.map(caseCard);

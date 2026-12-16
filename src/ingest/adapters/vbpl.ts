@@ -161,6 +161,11 @@ async function collectTopics(ctx: IngestContext, urls: string[]) {
   }
 }
 
+/** Văn bản là Bộ luật (lấy trọn mọi điều). */
+export function isBoLuat(ten: string, url = ''): boolean {
+  return /^\s*bộ luật\b/iu.test(ten || '') || /\/bo-luat-/.test(url);
+}
+
 export const vbplAdapter: Adapter = {
   id: 'vbpl', base: VBPL_BASE, kind: 'van_ban',
   async run(ctx: IngestContext) {
@@ -184,6 +189,7 @@ export const vbplAdapter: Adapter = {
     if (!/<sitemapindex/i.test(idx.text)) for (const m of maps) if (m.includes('/van-ban/chi-tiet/')) urls.add(m);
     ctx.log(`vbpl: sơ đồ trang có ${urls.size} văn bản`);
     await collectTopics(ctx, [...urls]);
+    const fullDone = new Set<string>();
     const pending = [...laws]; const done = new Map<string, ReturnType<typeof parseVbplPage>>();
     // Hai lượt: lượt 2 dùng thêm liên kết văn bản liên quan thu được từ các trang đã tải (văn bản không có trong sơ đồ trang).
     for (let pass = 0; pass < 2 && pending.length; pass++) {
@@ -218,7 +224,10 @@ export const vbplAdapter: Adapter = {
         ctx.mapLaw(law.luat, d.so_hieu);
         const arts = splitArticles(d.text);
         const wanted = new Set([...law.dieu].map((x) => x.replace(/\s+/g, ' ')));
-        for (const a2 of arts) if (wanted.has(a2.dieu)) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a2.dieu, khoan: '', tieu_de: a2.tieu_de, noi_dung: a2.noi_dung, nguon: 'vbpl', nguon_url: pick.url });
+        // Bộ luật (Dân sự, Tố tụng dân sự, Hình sự...): lấy trọn mọi điều, vì người dùng hỏi cả những điều chưa bản án nào trích.
+        const full = isBoLuat(d.ten, pick.url);
+        if (full && !fullDone.has(d.so_hieu)) { fullDone.add(d.so_hieu); ctx.log(`vbpl: ${d.so_hieu} lấy trọn ${arts.length} điều`); }
+        for (const a2 of arts) if (full || wanted.has(a2.dieu)) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a2.dieu, khoan: '', tieu_de: a2.tieu_de, noi_dung: a2.noi_dung, nguon: 'vbpl', nguon_url: pick.url });
         for (const w of wanted) if (!arts.some((x) => x.dieu === w)) ctx.reject(pick.url, `Không tách được ${w} trong ${d.so_hieu}`);
       }
     }

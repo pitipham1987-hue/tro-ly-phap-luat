@@ -156,6 +156,9 @@ async function diagSearch() {
     const { buildAnswer } = await import('./agent/agent');
     const a = buildAnswer(rt, q, 'tat_ca');
     console.log('Q', q0, '=>', a.found ? `CO ${a.luat.length} luat, ${a.vu_an.length} vu an` : 'KHONG TIM THAY');
+    const { queryVariants } = await import('./retrieval/query');
+    console.log('  VARIANTS', JSON.stringify(queryVariants(q)));
+    for (const h of rt.searchLaws(q, 3) as any[]) console.log('  HIT', show(h), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
     for (const h of rt.laws.search(q, undefined, 3) as any[]) console.log('  LAW', show(h), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
     for (const h of rt.cases.search(q, undefined, 3) as any[]) console.log('  CASE', show(h), String(h.item.so_hieu).slice(0, 50), String(h.item.ten).slice(0, 60));
   }

@@ -166,3 +166,26 @@ test('chủ đề đất đai: chỉ chọn văn bản trung ương, mới nhấ
   assert.equal(got[2], 'luat-dat-dai-so-13-2003-qh11--1');
   assert.ok(!got.some((x) => /ubnd|hdnd|nha-o/.test(x)));
 });
+
+import { cleanQuestion, legalRewrite, queryVariants } from '../../src/retrieval/query';
+test('câu hỏi đời thường: bỏ lời mở đầu, đổi sang thuật ngữ pháp lý', () => {
+  assert.equal(cleanQuestion('hãy tư vấn tôi về việc bị lấp đường thoát nước chung 2 thửa đất'), 'về việc bị lấp đường thoát nước chung thửa đất');
+  assert.equal(cleanQuestion('Điều 2 quy định gì?'), 'điều 2 quy định gì');
+  assert.match(legalRewrite('lấp đường thoát nước chung 2 thửa đất'), /cản trở thoát nước chung bất động sản liền kề/);
+  assert.equal(legalRewrite('tội cố ý gây thương tích'), '');
+  assert.equal(queryVariants('Cách nấu phở bò ngon tại nhà').length, 1);
+});
+
+test('agent: câu hỏi đời thường về thoát nước chung tìm được Điều 252 Bộ luật Dân sự', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const now = new Date().toISOString();
+  db.upsertDieu({ so_hieu_van_ban: '91/2015/QH13', dieu: 'Điều 252', khoan: '', tieu_de: 'Quyền về cấp, thoát nước qua bất động sản liền kề',
+    noi_dung: 'Trường hợp do vị trí tự nhiên của bất động sản mà việc cấp, thoát nước buộc phải qua một bất động sản khác thì chủ sở hữu bất động sản có nước chảy qua phải dành một lối cấp, thoát nước thích hợp, không được cản trở hoặc ngăn chặn dòng nước chảy.',
+    nguon: 'vbpl', nguon_url: 'https://vbpl.vn/van-ban/chi-tiet/bo-luat-dan-su-2015' } as any, 0, now);
+  const rt = new Retrievers(db); rt.rebuild();
+  for (const q of ['hãy tư vấn tôi về việc bị lấp đường thoát nước chung 2 thửa đất', 'hàng xóm lấp mương thoát nước thì phải làm sao']) {
+    const a = buildAnswer(rt, q, 'tat_ca');
+    assert.equal(a.found, true, q);
+    assert.ok(a.luat.some((l) => l.dieu === 'Điều 252'), q);
+  }
+});

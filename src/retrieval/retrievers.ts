@@ -4,6 +4,7 @@ import type { PhamVi } from '../shared/types';
 import { normalize, normSoHieu } from '../shared/text';
 import { Bm25 } from './bm25';
 import { stripOcrTag } from '../shared/text';
+import { queryVariants } from './query';
 
 export interface LawRow extends Row { id: number; so_hieu_van_ban: string; dieu: string; khoan: string; tieu_de: string; noi_dung: string; nguon_url: string; ten_van_ban: string; tinh_trang_hieu_luc: string }
 export interface CaseRow extends Row { id: number; so_hieu: string; loai_ban_ghi: string; ten: string; loai_an: string; nhom: string; cap_xet_xu: string; toa_an: string; nam: number | null; ket_qua: string; tom_tat: string; noi_dung_an_le: string; nhan_dinh: string; dieu_luat_trich: string; nguon_url: string }
@@ -35,13 +36,26 @@ export class Retrievers {
     this.db.setMeta('chi_muc_can_xay_lai', '0');
   }
 
+  /** Tìm với từng biến thể câu hỏi (câu đã làm sạch, câu đã đổi sang thuật ngữ), gộp theo bản ghi, giữ lần khớp tốt nhất. */
+  private multi<T extends { id: number }>(idx: Bm25<T>, q: string, f: ((x: T) => boolean) | undefined, limit: number) {
+    const best = new Map<number, any>();
+    for (const v of queryVariants(q)) {
+      for (const h of idx.search(v, f, limit * 2) as any[]) {
+        if (!(h.coverage >= MIN_COVERAGE && h.coverageW >= MIN_HIT_WEIGHTED)) continue;
+        const cur = best.get(h.item.id);
+        if (!cur || h.coverageW > cur.coverageW || (h.coverageW === cur.coverageW && h.score > cur.score)) best.set(h.item.id, h);
+      }
+    }
+    return [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+
   searchCases(q: string, scope: PhamVi, limit = 3) {
     const f = (r: CaseRow) => scope === 'tat_ca' ? true : r.nhom === scope;
-    return this.cases.search(q, f, limit).filter((h: any) => h.coverage >= MIN_COVERAGE && h.coverageW >= MIN_HIT_WEIGHTED);
+    return this.multi(this.cases, q, f, limit);
   }
 
   searchLaws(q: string, limit = 4) {
-    return this.laws.search(q, undefined, limit).filter((h: any) => h.coverage >= MIN_COVERAGE && h.coverageW >= MIN_HIT_WEIGHTED);
+    return this.multi(this.laws, q, undefined, limit);
   }
 
   /** Điều luật mà vụ án viện dẫn và đã có trong kho. */
