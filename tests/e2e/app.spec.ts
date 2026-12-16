@@ -122,6 +122,31 @@ test('B4 phạm vi "Dân sự" + câu hỏi hình sự: không trả vụ án h�
   await page.screenshot({ path: path.join(SHOTS, '05-pham-vi-dan-su.png') });
 });
 
+// Câu hỏi đời thường (không dùng thuật ngữ pháp lý) phải ra điều luật có thật trong kho, khớp chủ đề.
+const DOI_THUONG: [string, RegExp][] = [
+  ['hãy tư vấn tôi về việc bị lấp đường thoát nước chung 2 thửa đất', /thoát nước|liền kề/i],
+  ['hàng xóm xây lấn sang đất nhà tôi', /ranh giới|liền kề|lấn/i],
+  ['bố mẹ mất không để lại di chúc thì chia đất thế nào', /thừa kế/i],
+];
+test('B5b câu hỏi đời thường: ra điều luật đúng chủ đề, có trong kho', async () => {
+  const { page } = r;
+  for (const [cau, chuDe] of DOI_THUONG) {
+    await page.click('#btn-new');
+    const box = await ask(page, cau, 'tat_ca');
+    await expect(box, cau).toHaveAttribute('data-mode', 'found');
+    const laws = await box.locator('[data-card="luat"]').evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.soHieu, (e as HTMLElement).dataset.dieu]));
+    expect(laws.length, cau).toBeGreaterThan(0);
+    const titles: string[] = [];
+    for (const [so, dieu] of laws) {
+      const row = q(dbOf(r), 'SELECT tieu_de, noi_dung FROM dieu_luat WHERE so_hieu_van_ban=? AND dieu=?', [so, dieu]);
+      expect(row.length, `${so} ${dieu}`).toBeGreaterThan(0);
+      titles.push(String(row[0].tieu_de) + ' ' + String(row[0].noi_dung).slice(0, 400));
+    }
+    expect(titles.some((t) => chuDe.test(t)), `${cau}: ${titles.map((t) => t.slice(0, 60)).join(' | ')}`).toBe(true);
+  }
+  expect(r.errors).toEqual([]);
+});
+
 test('B5 câu hỏi ngoài dữ liệu: trả lời "không tìm thấy"', async () => {
   const { page } = r;
   const box = await ask(page, 'Quy trình cấp phép phóng vệ tinh viễn thông địa tĩnh ra quỹ đạo', 'tat_ca');

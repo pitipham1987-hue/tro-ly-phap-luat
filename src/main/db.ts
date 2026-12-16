@@ -34,7 +34,12 @@ CREATE TABLE IF NOT EXISTS hoi_thoai (id INTEGER PRIMARY KEY AUTOINCREMENT, tieu
 CREATE TABLE IF NOT EXISTS tin_nhan (id INTEGER PRIMARY KEY AUTOINCREMENT, hoi_thoai_id INTEGER, vai_tro TEXT, noi_dung TEXT, du_lieu TEXT, tao_luc TEXT);
 CREATE INDEX IF NOT EXISTS ix_tin_nhan ON tin_nhan(hoi_thoai_id);
 CREATE TABLE IF NOT EXISTS anh_xa_luat (luat_chuan TEXT PRIMARY KEY, ten_trich_dan TEXT, so_hieu_van_ban TEXT);
+CREATE TABLE IF NOT EXISTS vec_dieu_luat (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);
+CREATE TABLE IF NOT EXISTS vec_vu_an (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);
 `;
+
+/** Bảng dữ liệu thu thập (không phải dữ liệu riêng của người dùng như hội thoại, cài đặt). */
+export const DATA_TABLES = ['vu_an', 'van_ban', 'dieu_luat', 'anh_xa_luat', 'vec_dieu_luat', 'vec_vu_an'];
 
 export type Row = Record<string, any>;
 export type UpsertResult = 'moi' | 'cap_nhat' | 'khong_doi';
@@ -55,6 +60,38 @@ export class Db {
     if (data && !file) {/* bộ nhớ */}
     if (file && !fs.existsSync(file)) d.flushNow();
     return d;
+  }
+
+  /**
+   * Nâng cấp: gói seed đi kèm bản mới hơn dữ liệu đang dùng -> thay các bảng dữ liệu thu thập bằng bản trong seed.
+   * Hội thoại, tin nhắn, cài đặt của người dùng giữ nguyên. Lần cập nhật sau sẽ lấy tiếp các bản ghi mới hơn seed.
+   * Trả về true nếu đã nạp.
+   */
+  async mergeSeedIfNewer(seedFile: string, wasmPath: string): Promise<boolean> {
+    if (!this.file || !fs.existsSync(seedFile)) return false;
+    const SQL = await initSqlJs({ locateFile: () => wasmPath });
+    const seed = new SQL.Database(fs.readFileSync(seedFile));
+    try {
+      const seedAt = String(seed.exec("SELECT gia_tri FROM meta WHERE khoa='seed_tao_luc'")[0]?.values[0]?.[0] ?? '');
+      const mine = this.meta('seed_da_nap') || this.meta('seed_tao_luc') || '';
+      if (!seedAt || seedAt <= mine) return false;
+      seed.exec(SCHEMA);
+      this.db.exec('BEGIN');
+      for (const t of DATA_TABLES) {
+        this.db.exec(`DELETE FROM ${t}`);
+        const cols = (seed.exec(`PRAGMA table_info(${t})`)[0]?.values || []).map((r) => String(r[1]));
+        const st = seed.prepare(`SELECT ${cols.join(',')} FROM ${t}`);
+        const ins = this.db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
+        while (st.step()) ins.run(st.get() as SqlValue[]);
+        st.free(); ins.free();
+      }
+      this.db.exec('COMMIT');
+      this.setMeta('seed_da_nap', seedAt);
+      this.setMeta('seed_tao_luc', seedAt);
+      this.setMeta('chi_muc_can_xay_lai', '1');
+      this.flushNow();
+      return true;
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch { /* */ } throw e; } finally { seed.close(); }
   }
 
   all(sql: string, params: SqlValue[] = []): Row[] {

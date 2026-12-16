@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Db } from './main/db';
+import { createEmbedder, ensureVectors, findEmbedDir } from './retrieval/embed';
 import { runIngest } from './ingest/runner';
 import { dashboard } from './main/queries';
 import { PoliteFetcher } from './ingest/http';
@@ -148,13 +149,22 @@ async function diagSearch() {
   const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
   const { Retrievers } = await import('./retrieval/retrievers');
   const { buildSuggestions } = await import('./main/suggestions');
+  const embDir = findEmbedDir([process.env.EMBED_DIR || '', path.join(__dirname, '..', 'resources', 'embed')]);
+  const emb = embDir ? await createEmbedder(embDir) : null;
+  if (emb) { const t0 = Date.now(); await ensureVectors(db, emb, (m) => console.log(m)); console.log('VECTOR-TIME', Date.now() - t0, 'ms'); }
   const rt = new Retrievers(db);
   const qs = [...buildSuggestions(db, rt).map((x: any) => 'GOIY ' + x.cau_hoi), ...(process.env.DIAG_Q || '').split('|').map((x) => x.trim()).filter(Boolean)];
   for (const q0 of qs) {
     const q = q0.replace(/^GOIY /, '');
     const show = (h: any) => `${h.score.toFixed(2)} u=${h.coverage.toFixed(2)} b=${h.coverage2.toFixed(2)} w=${h.coverageW.toFixed(2)}`;
     const { buildAnswer } = await import('./agent/agent');
-    const a = buildAnswer(rt, q, 'tat_ca');
+    const qv = emb ? (await emb.embed([q], 'query'))[0] : null;
+    const a = buildAnswer(rt, q, 'tat_ca', qv);
+    if (qv) {
+      for (const h of rt.semanticLaws(qv, 4)) console.log('  SEM-LAW', h.sim.toFixed(3), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
+      for (const h of rt.semanticCases(qv, 'tat_ca', 2)) console.log('  SEM-CASE', h.sim.toFixed(3), String(h.item.so_hieu).slice(0, 40), String(h.item.ten).slice(0, 50));
+      console.log('  ANSWER-LAWS', a.luat.map((l) => `${l.so_hieu} ${l.dieu}`).join(' | '));
+    }
     console.log('Q', q0, '=>', a.found ? `CO ${a.luat.length} luat, ${a.vu_an.length} vu an` : 'KHONG TIM THAY');
     const { queryVariants } = await import('./retrieval/query');
     console.log('  VARIANTS', JSON.stringify(queryVariants(q)));
@@ -162,6 +172,7 @@ async function diagSearch() {
     for (const h of rt.laws.search(q, undefined, 3) as any[]) console.log('  LAW', show(h), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
     for (const h of rt.cases.search(q, undefined, 3) as any[]) console.log('  CASE', show(h), String(h.item.so_hieu).slice(0, 50), String(h.item.ten).slice(0, 60));
   }
+  await emb?.close();
   db.close();
 }
 
@@ -206,6 +217,12 @@ async function main() {
   const stats = { tao_luc: new Date().toISOString(), lan_chay: sum, kpi: d.kpi, theo_nguon: byNguon, bi_loai: rejected, trung_lap: dup.length, thieu_link_nguon: noUrl,
     dat_chi_tieu: { vu_an: d.kpi.tong_vu_an >= MIN_CASES, dieu_luat: d.kpi.tong_dieu_luat >= MIN_ARTICLES } };
   if (!probe) {
+    // Vector tìm theo nghĩa đi kèm seed, để máy người dùng không phải tính lại.
+    const embDir = findEmbedDir([process.env.EMBED_DIR || '', path.join(__dirname, '..', 'resources', 'embed')]);
+    if (embDir) { const emb = await createEmbedder(embDir); try { await ensureVectors(db, emb, log); } finally { await emb.close(); } }
+    else if (process.env.EMBED_REQUIRED === '1') { console.error('THIẾU MÔ HÌNH TÌM THEO NGHĨA'); process.exitCode = 4; }
+    else log('Không có mô hình tìm theo nghĩa: seed không có vector');
+    (stats as any).vector = { dieu_luat: Number(db.get('SELECT COUNT(*) n FROM vec_dieu_luat')!.n), vu_an: Number(db.get('SELECT COUNT(*) n FROM vec_vu_an')!.n) };
     if (!update) db.setMeta('seed_tao_luc', stats.tao_luc);
     db.run("UPDATE lan_chay SET trang_thai='seed' WHERE kich_hoat='tao_seed' AND trang_thai='xong'");
     db.flushNow();

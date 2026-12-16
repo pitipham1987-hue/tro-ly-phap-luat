@@ -189,3 +189,39 @@ test('agent: câu hỏi đời thường về thoát nước chung tìm được
     assert.ok(a.luat.some((l) => l.dieu === 'Điều 252'), q);
   }
 });
+
+import { retrieve } from '../../src/agent/agent';
+import { toBlob } from '../../src/retrieval/embed';
+test('tìm theo nghĩa: vector gần thì trả lời dù không trùng từ khóa; vector xa thì "không tìm thấy" dù trùng từ', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const laws = db.all('SELECT id FROM dieu_luat ORDER BY id');
+  const unit = (i: number) => { const v = new Float32Array(384); v[i % 384] = 1; return v; };
+  laws.forEach((r, i) => db.run('INSERT INTO vec_dieu_luat(ref_id, hash, v) VALUES(?,?,?)', [r.id, 'x', toBlob(unit(i))]));
+  const rt = new Retrievers(db); rt.rebuild();
+  assert.ok(rt.hasVectors);
+  const near = retrieve(rt, 'câu hỏi không có từ nào trong kho', 'tat_ca', unit(0));
+  assert.equal(near.ok, true);
+  assert.equal(near.laws[0].id, laws[0].id);
+  const far = new Float32Array(384); far[383] = 1; // không gần bản ghi nào
+  assert.equal(retrieve(rt, 'tranh chấp đặt cọc mua bán nhà bị phạt cọc', 'tat_ca', far).ok, false);
+  // Không có vector câu hỏi: giữ nguyên cách tìm theo từ khóa.
+  assert.equal(retrieve(rt, 'tranh chấp đặt cọc mua bán nhà bị phạt cọc', 'tat_ca', null).ok, true);
+});
+
+test('nâng cấp: gói seed mới hơn thay dữ liệu thu thập, giữ hội thoại của người dùng', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tlpl-'));
+  const seedF = path.join(dir, 'seed.sqlite'); const userF = path.join(dir, 'user.sqlite');
+  const { Db } = await import('../../src/main/db');
+  const seed = await Db.open(seedF, WASM);
+  seed.run("INSERT INTO dieu_luat (so_hieu_van_ban, dieu, tieu_de, noi_dung, nguon, nguon_url) VALUES ('91/2015/QH13','Điều 252','Quyền về cấp, thoát nước','x','vbpl','https://vbpl.vn/a')");
+  seed.setMeta('seed_tao_luc', '2026-12-16T00:00:00Z'); seed.flushNow();
+  const user = await Db.open(userF, WASM);
+  user.setMeta('seed_tao_luc', '2026-12-01T00:00:00Z');
+  user.run("INSERT INTO dieu_luat (so_hieu_van_ban, dieu, tieu_de, noi_dung, nguon, nguon_url) VALUES ('cu','Điều 1','cũ','x','vbpl','https://vbpl.vn/b')");
+  user.run("INSERT INTO hoi_thoai (tieu_de) VALUES ('câu hỏi của tôi')");
+  assert.equal(await user.mergeSeedIfNewer(seedF, WASM), true);
+  assert.deepEqual(user.all('SELECT dieu FROM dieu_luat').map((r) => r.dieu), ['Điều 252']);
+  assert.equal(user.get('SELECT COUNT(*) n FROM hoi_thoai')!.n, 1);
+  assert.equal(await user.mergeSeedIfNewer(seedF, WASM), false, 'không nạp lại lần hai');
+});

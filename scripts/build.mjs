@@ -3,12 +3,13 @@ import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureOcrData } from './fetch-ocr-data.mjs';
+import { ensureEmbedModel } from './fetch-embed-model.mjs';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const dist = path.join(root, 'dist');
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(path.join(dist, 'renderer'), { recursive: true });
-const OCR_EXT = ['tesseract.js', 'tesseract.js-core', '@napi-rs/canvas'];
+const OCR_EXT = ['tesseract.js', 'tesseract.js-core', '@napi-rs/canvas', 'onnxruntime-node'];
 // pdf.js (trong unpdf) dùng import.meta.url để nạp canvas khi dựng trang PDF thành ảnh cho OCR; thay bằng URL của tệp CJS.
 const nodeShim = { define: { 'import.meta.url': '__importMetaUrl' }, banner: { js: "const __importMetaUrl = require('url').pathToFileURL(__filename).href;" } };
 const common = { bundle: true, sourcemap: false, logLevel: 'warning', absWorkingDir: root };
@@ -20,4 +21,5 @@ await build({ ...common, entryPoints: ['src/renderer/app.ts'], outfile: 'dist/re
 for (const f of ['index.html', 'styles.css', 'logo.svg']) fs.copyFileSync(path.join(root, 'src/renderer', f), path.join(dist, 'renderer', f));
 fs.copyFileSync(path.join(root, 'node_modules/sql.js/dist/sql-wasm.wasm'), path.join(dist, 'sql-wasm.wasm'));
 if (process.env.SKIP_OCR_DATA !== '1') await ensureOcrData(root);
+if (process.env.SKIP_EMBED_MODEL !== '1') await ensureEmbedModel(root);
 console.log('build ok');

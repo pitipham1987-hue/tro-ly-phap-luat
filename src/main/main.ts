@@ -9,6 +9,7 @@ import { runIngest } from '../ingest/runner';
 import { PoliteFetcher } from '../ingest/http';
 import { createOcr, findOcrLangDir } from '../ingest/ocr';
 import { Retrievers } from '../retrieval/retrievers';
+import { createEmbedder, ensureVectors, findEmbedDir, type Embedder } from '../retrieval/embed';
 import type { PhamVi } from '../shared/types';
 import { Db } from './db';
 import { Logger } from './logger';
@@ -28,6 +29,27 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let db: Db;
 let rt: Retrievers;
+let embedderP: Promise<Embedder | null> | null = null;
+/** Mô hình tìm theo nghĩa (nạp một lần, khi cần). Không có mô hình thì chỉ tìm theo từ khóa. */
+function embedder(): Promise<Embedder | null> {
+  embedderP ??= (async () => {
+    const dir = findEmbedDir([path.join(process.resourcesPath || '', 'embed'), path.join(app.getAppPath(), 'resources', 'embed')]);
+    if (!dir) { log.warn('Không có mô hình tìm theo nghĩa; chỉ tìm theo từ khóa'); return null; }
+    try { return await createEmbedder(dir); } catch (e: any) { log.error('Không nạp được mô hình tìm theo nghĩa: ' + (e?.message || e)); return null; }
+  })();
+  return embedderP;
+}
+/** Tính vector cho bản ghi mới/đổi rồi xây lại chỉ mục. */
+let vecJob: Promise<void> | null = null;
+async function refreshVectors(): Promise<void> {
+  if (vecJob) { await vecJob; }
+  vecJob = (async () => {
+    const emb = await embedder(); if (!emb) return;
+    try { if (await ensureVectors(db, emb, (m) => log.info(m))) { rt.rebuild(); suggestionsCache = null; db.flushNow(); } }
+    catch (e: any) { log.error('Tính vector lỗi: ' + (e?.message || e)); }
+  })();
+  try { await vecJob; } finally { vecJob = null; }
+}
 let log: Logger;
 let quitting = false;
 let ingesting: Promise<void> | null = null;
@@ -72,6 +94,7 @@ export function startIngest(trigger: string): Promise<void> {
       const sum = await runIngest(db, { trigger, ocr: ocrEngine?.ocr, fetcher: new PoliteFetcher({ log: (m) => log.info(m), fetchImpl: ((u: any, i: any) => net.fetch(u, i)) as typeof fetch }), log: (m) => log.info(m), onProgress: (m) => send('ingest:status', { running: true, message: m }) }).finally(() => ocrEngine?.close());
       rt.rebuild();
       suggestionsCache = null;
+      await refreshVectors();
       db.flushNow();
       log.info(`Kết thúc thu thập: ${JSON.stringify(sum.stats)}`);
     } catch (e: any) {
@@ -193,7 +216,9 @@ function ipc() {
     const cfg: LlmConfig = { provider: s.llm_provider, model: s.llm_model, baseUrl: s.llm_base_url };
     const llm = cfg.provider !== 'none' && (await online()) ? makeLlm(cfg, getApiKey(cfg.provider)) : null;
     let answer: any = null;
-    for await (const ev of answerStream(rt, question, sc, llm)) {
+    let qv: Float32Array | null = null;
+    try { const emb = await embedder(); if (emb && rt.hasVectors) qv = (await emb.embed([question], 'query'))[0]; } catch (e: any) { log.warn('Tìm theo nghĩa lỗi, dùng từ khóa: ' + (e?.message || e)); }
+    for await (const ev of answerStream(rt, question, sc, llm, qv)) {
       if (ev.delta) { send('chat:delta', { reqId, delta: ev.delta }); await new Promise((r) => setTimeout(r, 8)); }
       if (ev.done) answer = ev.done;
     }
@@ -212,8 +237,13 @@ async function boot() {
   const seedFile = res('seed', 'seed.sqlite');
   db = await Db.open(dbFile, path.join(__dirname, 'sql-wasm.wasm'), seedFile);
   if (firstRun) log.info(fs.existsSync(seedFile) ? `Nạp gói seed từ ${seedFile}` : 'Không có gói seed đi kèm');
+  if (!firstRun) {
+    try { if (await db.mergeSeedIfNewer(seedFile, path.join(__dirname, 'sql-wasm.wasm'))) log.info(`Nâng cấp: đã nạp dữ liệu mới từ gói seed ${db.meta('seed_da_nap')}`); }
+    catch (e: any) { log.error('Không nạp được gói seed mới: ' + (e?.message || e)); }
+  }
   db.setMeta('phien_ban_ung_dung', app.getVersion());
   rt = new Retrievers(db);
+  setTimeout(() => { void refreshVectors(); }, 3000);
   log.info(`Khởi động v${app.getVersion()}: ${Q.dashboard(db).kpi.tong_vu_an} vụ án, ${Q.dashboard(db).kpi.tong_dieu_luat} điều luật`);
 }
 

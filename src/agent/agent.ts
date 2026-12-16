@@ -43,15 +43,40 @@ export function caseCard(r: CaseRow): CardVuAn {
     trich: [r.ten, r.tom_tat, r.noi_dung_an_le && 'Nội dung án lệ: ' + stripOcrTag(r.noi_dung_an_le)].filter(Boolean).join('\n\n'), nguon_url: r.nguon_url };
 }
 
-export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi): AgentAnswer {
-  let caseHits = rt.searchCases(question, scope, 3);
-  let lawHits = rt.searchLaws(question, 3);
-  // Chỉ trả lời khi có ít nhất một kết quả khớp đủ mạnh; nếu không, các kết quả yếu chỉ là trùng từ ngẫu nhiên.
-  const best = Math.max(0, ...[...caseHits, ...lawHits].map((h: any) => h.coverageW ?? 0));
-  if (best < MIN_TOP_WEIGHTED) { caseHits = []; lawHits = []; }
-  const cases = caseHits.map((h) => h.item);
-  const laws: LawRow[] = [];
-  for (const h of lawHits) laws.push(h.item);
+// Ngưỡng tìm theo nghĩa (cosin, mô hình multilingual-e5-small), đo trên seed thật: xem ghi chú trong tests và nhật ký đo.
+export const SEM = { FOUND: 0.86, OOD: 0.8, KEEP_GAP: 0.035 };
+
+/** Gộp hai danh sách xếp hạng (từ khóa, theo nghĩa) bằng Reciprocal Rank Fusion. */
+function fuse<T extends { id: number }>(lists: T[][], limit: number): T[] {
+  const sc = new Map<number, { item: T; s: number }>();
+  for (const l of lists) l.forEach((it, i) => { const c = sc.get(it.id) || { item: it, s: 0 }; c.s += 1 / (20 + i); sc.set(it.id, c); });
+  return [...sc.values()].sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.item);
+}
+
+/** Đánh giá câu hỏi: kết quả từ khóa, kết quả theo nghĩa và có đủ căn cứ để trả lời hay không. */
+export function retrieve(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null) {
+  const caseHits = rt.searchCases(question, scope, 3);
+  const lawHits = rt.searchLaws(question, 3);
+  const lexBest = Math.max(0, ...[...caseHits, ...lawHits].map((h: any) => h.coverageW ?? 0));
+  let ok = lexBest >= MIN_TOP_WEIGHTED;
+  let semLaws: LawRow[] = []; let semCases: CaseRow[] = []; let semTop = 0;
+  if (qv && rt.hasVectors) {
+    const sl = rt.semanticLaws(qv, 6); const sc = rt.semanticCases(qv, scope, 4);
+    semTop = Math.max(0, sl[0]?.sim ?? 0, sc[0]?.sim ?? 0);
+    // Câu hỏi ngoài lĩnh vực: dù trùng vài từ khóa, nghĩa không gần bản ghi nào -> không trả lời.
+    if (semTop >= SEM.FOUND) ok = true; else if (semTop < SEM.OOD) ok = false;
+    const keep = Math.max(SEM.OOD, semTop - SEM.KEEP_GAP);
+    semLaws = sl.filter((x) => x.sim >= keep).map((x) => x.item);
+    semCases = sc.filter((x) => x.sim >= keep).map((x) => x.item);
+  }
+  if (!ok) return { ok, laws: [] as LawRow[], cases: [] as CaseRow[], lexBest, semTop };
+  return { ok, laws: fuse([lawHits.map((h) => h.item), semLaws], 3), cases: fuse([caseHits.map((h) => h.item), semCases], 3), lexBest, semTop };
+}
+
+export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null): AgentAnswer {
+  const r = retrieve(rt, question, scope, qv);
+  const cases = r.cases;
+  const laws: LawRow[] = [...r.laws];
   for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
 
   if (!cases.length && !laws.length) return { found: false, markdown: NOT_FOUND, luat: [], vu_an: [], kinh_nghiem: [], che_do: 'cuc_bo' };
@@ -93,8 +118,8 @@ export function llmTextIsGrounded(text: string, a: AgentAnswer): boolean {
   return refs.every((r) => corpus.replace(/\s+/g, ' ').includes(r));
 }
 
-export async function* answerStream(rt: Retrievers, question: string, scope: PhamVi, llm: LlmClient | null): AsyncGenerator<{ delta?: string; done?: AgentAnswer }> {
-  const a = buildAnswer(rt, question, scope);
+export async function* answerStream(rt: Retrievers, question: string, scope: PhamVi, llm: LlmClient | null, qv?: Float32Array | null): AsyncGenerator<{ delta?: string; done?: AgentAnswer }> {
+  const a = buildAnswer(rt, question, scope, qv);
   let md = a.markdown;
   if (a.found && llm) {
     try {
