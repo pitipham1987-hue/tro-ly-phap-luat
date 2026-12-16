@@ -26,6 +26,8 @@ jobs:
       SEED_LOG: ${{ github.workspace }}\seed-log.txt
       OCR_DATA_CACHE: ${{ github.workspace }}\..\..\tlpl-ocr-cache
       EMBED_MODEL_CACHE: ${{ github.workspace }}\..\..\tlpl-embed-cache
+      EMBED_REQUIRED: "1"
+      EMBED_REQUIRE_PIN: "1"
       OCR_TEXT_CACHE: ${{ github.workspace }}\..\..\tlpl-ocr-cache\text
     steps:
       - uses: actions/checkout@v4
