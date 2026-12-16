@@ -10,6 +10,7 @@ import { PoliteFetcher } from '../ingest/http';
 import { createOcr, findOcrLangDir } from '../ingest/ocr';
 import { Retrievers } from '../retrieval/retrievers';
 import { createEmbedder, ensureVectors, findEmbedDir, type Embedder } from '../retrieval/embed';
+import { DomainGate } from '../retrieval/domain';
 import type { PhamVi } from '../shared/types';
 import { Db } from './db';
 import { Logger } from './logger';
@@ -40,6 +41,11 @@ function embedder(): Promise<Embedder | null> {
   return embedderP;
 }
 /** Tính vector cho bản ghi mới/đổi rồi xây lại chỉ mục. */
+let gateP: Promise<DomainGate | null> | null = null;
+function domainGate(): Promise<DomainGate | null> {
+  gateP ??= embedder().then((e) => (e ? DomainGate.create(e) : null)).catch(() => null);
+  return gateP;
+}
 let vecJob: Promise<void> | null = null;
 async function refreshVectors(): Promise<void> {
   if (vecJob) { await vecJob; }
@@ -216,9 +222,12 @@ function ipc() {
     const cfg: LlmConfig = { provider: s.llm_provider, model: s.llm_model, baseUrl: s.llm_base_url };
     const llm = cfg.provider !== 'none' && (await online()) ? makeLlm(cfg, getApiKey(cfg.provider)) : null;
     let answer: any = null;
-    let qv: Float32Array | null = null;
-    try { const emb = await embedder(); if (emb && rt.hasVectors) qv = (await emb.embed([question], 'query'))[0]; } catch (e: any) { log.warn('Tìm theo nghĩa lỗi, dùng từ khóa: ' + (e?.message || e)); }
-    for await (const ev of answerStream(rt, question, sc, llm, qv)) {
+    let qv: Float32Array | null = null; let dom = null;
+    try {
+      const emb = await embedder();
+      if (emb && rt.hasVectors) { qv = (await emb.embed([question], 'query'))[0]; dom = (await domainGate())?.score(qv) ?? null; }
+    } catch (e: any) { log.warn('Tìm theo nghĩa lỗi, dùng từ khóa: ' + (e?.message || e)); qv = null; dom = null; }
+    for await (const ev of answerStream(rt, question, sc, llm, qv, dom)) {
       if (ev.delta) { send('chat:delta', { reqId, delta: ev.delta }); await new Promise((r) => setTimeout(r, 8)); }
       if (ev.done) answer = ev.done;
     }

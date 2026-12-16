@@ -192,7 +192,7 @@ test('agent: câu hỏi đời thường về thoát nước chung tìm được
 
 import { retrieve } from '../../src/agent/agent';
 import { toBlob } from '../../src/retrieval/embed';
-test('tìm theo nghĩa: vector gần thì trả lời dù không trùng từ khóa; vector xa thì "không tìm thấy" dù trùng từ', async () => {
+test('tìm theo nghĩa: vector gần thì trả lời dù không trùng từ khóa; vector xa hoặc ngoài lĩnh vực thì "không tìm thấy"', async () => {
   const { db } = await buildFixtureDb(null, WASM);
   const laws = db.all('SELECT id FROM dieu_luat ORDER BY id');
   const unit = (i: number) => { const v = new Float32Array(384); v[i % 384] = 1; return v; };
@@ -203,7 +203,9 @@ test('tìm theo nghĩa: vector gần thì trả lời dù không trùng từ kh�
   assert.equal(near.ok, true);
   assert.equal(near.laws[0].id, laws[0].id);
   const far = new Float32Array(384); far[383] = 1; // không gần bản ghi nào
-  assert.equal(retrieve(rt, 'tranh chấp đặt cọc mua bán nhà bị phạt cọc', 'tat_ca', far).ok, false);
+  assert.equal(retrieve(rt, 'câu hỏi không có từ nào trong kho', 'tat_ca', far).ok, false);
+  // Câu hỏi bị nhận là ngoài lĩnh vực pháp luật: không trả lời dù vector gần.
+  assert.equal(retrieve(rt, 'câu hỏi không có từ nào trong kho', 'tat_ca', unit(0), { legal: 0.8, other: 0.9, isLegal: false }).ok, false);
   // Không có vector câu hỏi: giữ nguyên cách tìm theo từ khóa.
   assert.equal(retrieve(rt, 'tranh chấp đặt cọc mua bán nhà bị phạt cọc', 'tat_ca', null).ok, true);
 });
@@ -224,4 +226,11 @@ test('nâng cấp: gói seed mới hơn thay dữ liệu thu thập, giữ hội
   assert.deepEqual(user.all('SELECT dieu FROM dieu_luat').map((r) => r.dieu), ['Điều 252']);
   assert.equal(user.get('SELECT COUNT(*) n FROM hoi_thoai')!.n, 1);
   assert.equal(await user.mergeSeedIfNewer(seedF, WASM), false, 'không nạp lại lần hai');
+});
+
+test('chủ đề bộ luật nền tảng: chọn bộ luật, bỏ luật sửa đổi', () => {
+  const cd = CHU_DE_BO_SUNG.find((c) => c.ten.startsWith('Bộ luật'))!;
+  const urls = ['https://vbpl.vn/van-ban/chi-tiet/bo-luat-dan-su-so-91-2015-qh13-1', 'https://vbpl.vn/van-ban/chi-tiet/luat-sua-doi-bo-luat-hinh-su-so-12-2017-qh14-2',
+    'https://vbpl.vn/van-ban/chi-tiet/bo-luat-lao-dong-so-45-2019-qh14-3', 'https://vbpl.vn/van-ban/chi-tiet/luat-hon-nhan-va-gia-dinh-so-52-2014-qh13-4'];
+  assert.deepEqual(pickTopicUrls(urls, cd.re, cd.toiDa).map((u) => u.split('/').pop()!.split('-so-')[0]).sort(), ['bo-luat-dan-su', 'bo-luat-lao-dong', 'luat-hon-nhan-va-gia-dinh']);
 });

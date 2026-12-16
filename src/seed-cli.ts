@@ -152,6 +152,8 @@ async function diagSearch() {
   const embDir = findEmbedDir([process.env.EMBED_DIR || '', path.join(__dirname, '..', 'resources', 'embed')]);
   const emb = embDir ? await createEmbedder(embDir) : null;
   if (emb) { const t0 = Date.now(); await ensureVectors(db, emb, (m) => console.log(m)); console.log('VECTOR-TIME', Date.now() - t0, 'ms'); }
+  const { DomainGate } = await import('./retrieval/domain');
+  const gate = emb ? await DomainGate.create(emb) : null;
   const rt = new Retrievers(db);
   const qs = [...buildSuggestions(db, rt).map((x: any) => 'GOIY ' + x.cau_hoi), ...(process.env.DIAG_Q || '').split('|').map((x) => x.trim()).filter(Boolean)];
   for (const q0 of qs) {
@@ -159,7 +161,9 @@ async function diagSearch() {
     const show = (h: any) => `${h.score.toFixed(2)} u=${h.coverage.toFixed(2)} b=${h.coverage2.toFixed(2)} w=${h.coverageW.toFixed(2)}`;
     const { buildAnswer } = await import('./agent/agent');
     const qv = emb ? (await emb.embed([q], 'query'))[0] : null;
-    const a = buildAnswer(rt, q, 'tat_ca', qv);
+    const dom = qv && gate ? gate.score(qv) : null;
+    const a = buildAnswer(rt, q, 'tat_ca', qv, dom);
+    if (dom) console.log('  DOMAIN', `legal=${dom.legal.toFixed(3)} other=${dom.other.toFixed(3)}`, dom.isLegal ? 'PHAP-LUAT' : 'NGOAI');
     if (qv) {
       for (const h of rt.semanticLaws(qv, 4)) console.log('  SEM-LAW', h.sim.toFixed(3), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
       for (const h of rt.semanticCases(qv, 'tat_ca', 2)) console.log('  SEM-CASE', h.sim.toFixed(3), String(h.item.so_hieu).slice(0, 40), String(h.item.ten).slice(0, 50));

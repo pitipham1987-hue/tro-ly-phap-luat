@@ -119,6 +119,8 @@ export function parseThuocTinh(html: string) {
  *  Văn bản được chọn theo đường dẫn chuẩn trên sơ đồ trang vbpl.vn, không tự đặt số hiệu. */
 export const CHU_DE_BO_SUNG: { ten: string; re: RegExp; toiDa: number }[] = [
   { ten: 'Đất đai và tài sản gắn liền với đất', re: /luat-dat-dai|tai-san-gan-lien-voi-dat/, toiDa: 12 },
+  // Các bộ luật nền tảng người dân hay hỏi (thừa kế, vay nợ, ranh giới, lao động, hôn nhân...): lấy trọn, không chỉ điều được trích.
+  { ten: 'Bộ luật và luật nền tảng', re: /^(bo-luat-(dan-su|hinh-su|to-tung-dan-su|to-tung-hinh-su|lao-dong)|luat-hon-nhan-va-gia-dinh)-/, toiDa: 12 },
 ];
 const LOAI_TRUNG_UONG = /^(bo-luat|luat|nghi-dinh|nghi-quyet|thong-tu|thong-tu-lien-tich|phap-lenh)-/;
 const DIA_PHUONG = /-(qd-ubnd|nq-hdnd|ct-ubnd|ubnd|hdnd)-/;
