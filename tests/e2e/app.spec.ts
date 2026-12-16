@@ -7,6 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 const ROOT = path.resolve(__dirname, '../..');
+
+// Ảnh chụp là bằng chứng phụ: máy khóa màn hình có thể làm screenshot treo.
+// Không để việc chụp ảnh làm hỏng kiểm thử nội dung, nhưng ghi cảnh báo.
+async function shot(p: Page, opts: Parameters<Page['screenshot']>[0]) {
+  try { await p.screenshot({ timeout: 15000, animations: 'disabled', ...opts }); }
+  catch (e) { console.warn(`[ảnh chụp bỏ qua] ${opts?.path}: ${(e as Error).message.split('\n')[0]}`); }
+}
+
 const SHOTS = path.join(ROOT, 'test-results', 'screenshots');
 const DB_SRC = process.env.TLPL_E2E_DB || path.join(ROOT, 'tests/.build/fixture.sqlite');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -63,7 +71,7 @@ test('B1 cửa sổ không trắng, không lỗi console đỏ', async () => {
   await expect(page.locator('body')).toContainText('Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.');
   await expect(page.locator('#suggest button')).toHaveCount(4);
   expect(await page.locator('#suggest button small').allInnerTexts()).toEqual(expect.arrayContaining(['Dân sự', 'Hình sự']));
-  await page.screenshot({ path: path.join(SHOTS, '01-man-hinh-chat.png') });
+  await shot(page, { path: path.join(SHOTS, '01-man-hinh-chat.png') });
   expect(r.errors).toEqual([]);
 });
 
@@ -73,7 +81,7 @@ test('B2 cả 6 màn hình mở được, nút điều hướng phản hồi', a
   for (const [nav, sel] of screens) {
     await page.click(nav === 'chat' ? '#btn-new' : `[data-nav="${nav}"]`);
     await expect(page.locator(sel).first()).toBeVisible();
-    await page.screenshot({ path: path.join(SHOTS, `02-${nav}.png`) });
+    await shot(page, { path: path.join(SHOTS, `02-${nav}.png`) });
   }
   await page.click('[data-nav="about"]');
   await expect(page.locator('#app-version')).toHaveText(/^\d+\.\d+\.\d+$/);
@@ -98,14 +106,14 @@ for (const nhom of ['dan_su', 'hinh_su'] as const) {
       expect(q(dbOf(r), 'SELECT 1 FROM dieu_luat WHERE so_hieu_van_ban=? AND dieu=?', [so, dieu]).length).toBe(1);
     }
     expect(await box.locator('[data-card="kn"]').count()).toBeGreaterThan(0);
-    await page.screenshot({ path: path.join(SHOTS, `03-tra-loi-${nhom}.png`) });
+    await shot(page, { path: path.join(SHOTS, `03-tra-loi-${nhom}.png`) });
 
     // Bấm thẻ mở panel có link nguồn chính thức.
     await caseCards.first().click();
     await expect(page.locator('#panel')).toBeVisible();
     const href = await page.locator('#panel-body a[data-href], #panel-body a').first().getAttribute('data-href') || await page.locator('#panel-body a').first().getAttribute('href');
     expect(href).toMatch(/^https:\/\/(anle\.toaan\.gov\.vn|congbobanan\.toaan\.gov\.vn|vbpl\.vn|vanban\.chinhphu\.vn)\//);
-    await page.screenshot({ path: path.join(SHOTS, `04-panel-${nhom}.png`) });
+    await shot(page, { path: path.join(SHOTS, `04-panel-${nhom}.png`) });
     await page.click('#panel-close');
     await expect(page.locator('#panel')).toBeHidden();
     expect(r.errors).toEqual([]);
@@ -119,7 +127,7 @@ test('B4 phạm vi "Dân sự" + câu hỏi hình sự: không trả vụ án h�
   const box = await ask(page, question, 'dan_su');
   const nhoms = await box.locator('[data-card="vu_an"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.nhom));
   expect(nhoms.filter((n) => n !== 'dan_su')).toEqual([]);
-  await page.screenshot({ path: path.join(SHOTS, '05-pham-vi-dan-su.png') });
+  await shot(page, { path: path.join(SHOTS, '05-pham-vi-dan-su.png') });
 });
 
 // Câu hỏi đời thường (không dùng thuật ngữ pháp lý) phải ra điều luật có thật trong kho, khớp chủ đề.
@@ -152,7 +160,7 @@ test('B5 câu hỏi ngoài dữ liệu: trả lời "không tìm thấy"', async
   const box = await ask(page, 'Quy trình cấp phép phóng vệ tinh viễn thông địa tĩnh ra quỹ đạo', 'tat_ca');
   await expect(box).toHaveAttribute('data-mode', 'notfound');
   await expect(box).toContainText('Không tìm thấy căn cứ phù hợp trong kho dữ liệu.');
-  await page.screenshot({ path: path.join(SHOTS, '06-khong-tim-thay.png') });
+  await shot(page, { path: path.join(SHOTS, '06-khong-tim-thay.png') });
 });
 
 test('B6 kho vụ án: bộ lọc và tìm kiếm cho kết quả đúng', async () => {
@@ -167,14 +175,14 @@ test('B6 kho vụ án: bộ lọc và tìm kiếm cho kết quả đúng', async
   const one = q(dbOf(r), 'SELECT so_hieu FROM vu_an ORDER BY id LIMIT 1')[0].so_hieu;
   await page.fill('input[data-f="q"]', one);
   await expect(page.locator('#ctable tbody tr').first()).toContainText(one);
-  await page.screenshot({ path: path.join(SHOTS, '07-kho-vu-an-loc.png') });
+  await shot(page, { path: path.join(SHOTS, '07-kho-vu-an-loc.png') });
   await page.locator('#ctable tbody tr').first().click();
   await expect(page.locator('.detail')).toContainText(one);
   await page.click('[data-nav="laws"]');
   const dieu = q(dbOf(r), 'SELECT dieu, so_hieu_van_ban FROM dieu_luat ORDER BY id LIMIT 1')[0];
   await page.fill('#lq', dieu.so_hieu_van_ban);
   await expect(page.locator('#ltable tbody tr').first()).toContainText(dieu.so_hieu_van_ban);
-  await page.screenshot({ path: path.join(SHOTS, '08-kho-dieu-luat.png') });
+  await shot(page, { path: path.join(SHOTS, '08-kho-dieu-luat.png') });
 });
 
 test('B7 dashboard: KPI và biểu đồ khớp SQLite', async () => {
@@ -196,7 +204,7 @@ test('B7 dashboard: KPI và biểu đồ khớp SQLite', async () => {
   const namRows = q(f, "SELECT COALESCE(CAST(nam AS TEXT),'Chưa xác định') k, COUNT(*) n FROM vu_an GROUP BY k");
   expect(await chartSum('nam')).toBe(namRows.reduce((a, x) => a + x.n, 0));
   expect(await chartSum('nam')).toBe(want.tong_vu_an);
-  await page.screenshot({ path: path.join(SHOTS, '09-dashboard.png'), fullPage: true });
+  await shot(page, { path: path.join(SHOTS, '09-dashboard.png'), fullPage: true });
 });
 
 test('B8 chuyển sáng/tối', async () => {
@@ -206,7 +214,7 @@ test('B8 chuyển sáng/tối', async () => {
   const after = await page.evaluate(() => document.documentElement.dataset.theme || '');
   expect(after).not.toBe(before);
   await page.click('#btn-new');
-  await page.screenshot({ path: path.join(SHOTS, `10-giao-dien-${after || 'mac-dinh'}.png`) });
+  await shot(page, { path: path.join(SHOTS, `10-giao-dien-${after || 'mac-dinh'}.png`) });
   await page.click('#theme-toggle');
 });
 
@@ -223,7 +231,7 @@ test('B9 ảnh chụp 1024×700 và 1920×1080', async () => {
       await page.waitForTimeout(200);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       expect(overflow, `tràn ngang ở ${nav} ${w}x${h}`).toBe(false);
-      await page.screenshot({ path: path.join(SHOTS, `11-${w}x${h}-${nav}.png`) });
+      await shot(page, { path: path.join(SHOTS, `11-${w}x${h}-${nav}.png`) });
     }
   }
   expect(r.errors).toEqual([]);
@@ -240,7 +248,7 @@ test('B10 khởi chạy offline vẫn chat và tra cứu được', async () => 
     await off.page.click('[data-nav="runs"]');
     await off.page.click('#run-now');
     await expect(off.page.locator('#view')).toContainText(/Bỏ qua|ngoại tuyến|mất mạng/i, { timeout: 20_000 });
-    await off.page.screenshot({ path: path.join(SHOTS, '12-offline.png') });
+    await shot(off.page, { path: path.join(SHOTS, '12-offline.png') });
     expect(off.errors).toEqual([]);
   } finally { await off.app.close(); }
 });
