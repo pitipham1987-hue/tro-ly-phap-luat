@@ -9,6 +9,25 @@ $appData = Join-Path $env:APPDATA 'TroLyPhapLuat'
 $dbFile = Join-Path $appData 'tro-ly-phap-luat.sqlite'
 function Find-Uninst { Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'Tr*Ph*p lu*t*' } | Select-Object -First 1 }
 
+function Wait-Uninstaller {
+  for ($i = 0; $i -lt 120; $i++) {
+    $un = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like "$env:TEMP*" -and ($_.ProcessName -like 'Un_*' -or $_.ProcessName -like 'Au_*') }
+    if (-not $un) { return }
+    Start-Sleep -Seconds 1
+  }
+  Write-Host 'Cảnh báo: trình gỡ vẫn chạy sau 120 giây.'
+}
+function Install-Silent {
+  $p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+  if ($p.ExitCode -ne 0) {
+    # Một lần thử lại nếu trình cài thoát lỗi (ví dụ còn tiến trình gỡ cũ đang giữ file).
+    Write-Host "Trình cài thoát mã $($p.ExitCode), chờ 10 giây rồi thử lại một lần."
+    Wait-Uninstaller; Start-Sleep -Seconds 10
+    $p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+  }
+  return $p
+}
+
 # Dữ liệu thật của anh (theo lựa chọn của anh ngày 15/12): đổi tên để cất đi, kiểm thử xong trả lại đúng chỗ.
 $backup = $null
 if (Test-Path $appData) {
@@ -34,14 +53,17 @@ if ($old) {
   Write-Host "Gỡ bản cài sót lại: $oldUn"
   $exeUn = if ($oldUn -match '^"([^"]+)"') { $Matches[1] } else { ($oldUn -split ' /')[0] }
   Start-Process -FilePath $exeUn -ArgumentList '/S', '/currentuser' -Wait | Out-Null
-  Start-Sleep -Seconds 5
+  # Trình gỡ NSIS tự chép sang %TEMP% (Un_*.exe / Au_.exe) rồi chạy tiếp ở đó, nên -Wait trả về sớm.
+  # Chờ tiến trình gỡ thật kết thúc, nếu không trình cài mới sẽ chạy đè và có thể sập.
+  Wait-Uninstaller
+  Start-Sleep -Seconds 3
   if (Find-Uninst) { throw 'Không gỡ được bản cài sót lại từ lần kiểm thử trước.' }
 }
 
 # 1. Không chạy với quyền admin (tiến trình hiện tại không ở mức High integrity)
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Check 'chay_khong_admin' (-not $isAdmin) "IsAdmin=$isAdmin"
-$p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+$p = Install-Silent
 Check 'cai_dat_exit_0' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
 $u = Find-Uninst
 Check 'co_trong_apps_features' ($null -ne $u) "$($u.DisplayName) $($u.DisplayVersion)"
@@ -92,7 +114,7 @@ Check 'khong_co_du_lieu_trong_thu_muc_cai' (-not (Get-ChildItem $inst -Recurse -
 
 # 4. Cài đè (cùng bộ cài, mô phỏng nâng cấp): dữ liệu và cài đặt giữ nguyên
 $before = (Get-FileHash $dbFile).Hash
-$p = Start-Process -FilePath $Exe -ArgumentList '/S' -PassThru -Wait
+$p = Install-Silent
 Check 'cai_de_exit_0' ($p.ExitCode -eq 0) "exit=$($p.ExitCode)"
 $env:TLPL_E2E_EXPECT_MARKER = '1'
 npx playwright test --config playwright.windows.config.ts --reporter=list
