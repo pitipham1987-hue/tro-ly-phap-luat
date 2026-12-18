@@ -249,6 +249,15 @@ test('B10 khởi chạy offline vẫn chat và tra cứu được', async () => 
     await expect(box).toHaveAttribute('data-mode', 'found');
     await off.page.click('[data-nav="cases"]');
     expect(await off.page.locator('#ctable tbody tr').count()).toBeGreaterThan(0);
+    // Nút "Cập nhật dữ liệu" luôn hiện trên thanh trên cùng, ở mọi màn hình.
+    for (const v of ['dashboard', 'laws', 'settings', 'cases']) {
+      await off.page.click(`[data-nav="${v}"]`);
+      await expect(off.page.locator('#btn-update')).toBeVisible();
+    }
+    await off.page.click('#btn-update');
+    await expect(off.page.locator('#ingest-badge')).toContainText(/Không có mạng/, { timeout: 20_000 });
+    await expect(off.page.locator('#btn-update')).toHaveAttribute('data-state', 'idle');
+    await expect(off.page.locator('#btn-update')).toBeEnabled();
     await off.page.click('[data-nav="runs"]');
     await off.page.click('#run-now');
     await expect(off.page.locator('#view')).toContainText(/Bỏ qua|ngoại tuyến|mất mạng/i, { timeout: 20_000 });

@@ -24,7 +24,30 @@ document.addEventListener('click', (e) => {
 /* ---------- Khung chung ---------- */
 async function refreshHeader() {
   const info = await api.info();
-  $('#last-updated').textContent = `Dữ liệu cập nhật lần cuối: ${fmtTime(info.lastUpdate || info.seedAt)}`;
+  const t = `Dữ liệu cập nhật lần cuối: ${fmtTime(info.lastUpdate || info.seedAt)}`;
+  $('#last-updated').textContent = t; $('#last-updated').title = t;
+}
+
+/* ---------- Nút "Cập nhật dữ liệu" trên thanh trên cùng ---------- */
+let badgeTimer: any = null;
+function resultText(r: any): { text: string; warn: boolean } {
+  if (!r) return { text: 'Đã cập nhật xong', warn: false };
+  if (r.offline) return { text: 'Không có mạng, vẫn dùng dữ liệu cũ', warn: true };
+  if (!r.ok) return { text: 'Cập nhật lỗi, xem màn Trạng thái thu thập', warn: true };
+  const parts = [`${r.moi || 0} bản ghi mới`, `${r.capNhat || 0} bản ghi thay đổi`];
+  return { text: `Đã cập nhật: ${parts.join(', ')}${r.nguonLoi ? `, ${r.nguonLoi} nguồn lỗi` : ''}`, warn: !!r.nguonLoi };
+}
+function setUpdating(running: boolean, message?: string, result?: any) {
+  const btn = $('#btn-update') as HTMLButtonElement; const b = $('#ingest-badge');
+  btn.disabled = running; btn.classList.toggle('busy', running);
+  btn.textContent = running ? '⏳ Đang cập nhật…' : '🔄 Cập nhật dữ liệu';
+  btn.dataset.state = running ? 'running' : 'idle';
+  clearTimeout(badgeTimer); b.classList.remove('done', 'warn');
+  if (running) { b.hidden = false; b.textContent = message || 'Đang cập nhật…'; return; }
+  if (result === undefined && !message) { b.hidden = true; return; }
+  const r = resultText(result); b.hidden = false; b.textContent = r.text; b.classList.add(r.warn ? 'warn' : 'done');
+  b.dataset.result = r.warn ? 'warn' : 'ok';
+  badgeTimer = setTimeout(() => { b.hidden = true; }, 15000);
 }
 function setTheme(t: string) { state.theme = t; document.documentElement.dataset.theme = t === 'toi' ? 'dark' : 'light'; }
 
@@ -292,10 +315,9 @@ async function init() {
   $('#conv-search').addEventListener('input', () => loadHistory());
   $('#theme-toggle').addEventListener('click', async () => { const t = state.theme === 'toi' ? 'sang' : 'toi'; setTheme(t); await api.setSettings({ giao_dien: t }); });
   $('#panel-close').addEventListener('click', closePanel);
-  api.onIngest((p: any) => {
-    const b = $('#ingest-badge'); b.hidden = !p.running; b.textContent = p.message || '';
-    if (!p.running) { refreshHeader(); if (state.view === 'runs' || state.view === 'dashboard') nav(state.view); }
-  });
+  api.onIngest((p: any) => { setUpdating(!!p.running, p.message, p.result); if (!p.running) { refreshHeader(); if (state.view === 'runs' || state.view === 'dashboard') nav(state.view); } });
+  $('#btn-update').addEventListener('click', async () => { setUpdating(true, 'Đang bắt đầu cập nhật…'); await api.runIngest(); });
+  const st = await api.runs(); if (st.running) setUpdating(true, 'Đang cập nhật…');
   await refreshHeader(); loadHistory(); nav('chat');
 }
 init();

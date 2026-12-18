@@ -86,12 +86,15 @@ async function online(): Promise<boolean> {
 export function startIngest(trigger: string): Promise<void> {
   if (ingesting) return ingesting;
   ingesting = (async () => {
+    // Kết quả gửi về giao diện khi xong, để nút "Cập nhật dữ liệu" báo cho người dùng.
+    let result: { ok: boolean; offline?: boolean; moi?: number; capNhat?: number; nguonLoi?: number; loi?: string } = { ok: false };
     send('ingest:status', { running: true, message: 'Đang kiểm tra kết nối…' });
     try {
       if (!(await online())) {
         log.warn(`Bỏ qua lần thu thập (${trigger}): không có mạng. Tiếp tục dùng dữ liệu cũ.`);
         const now = new Date().toISOString();
         db.run("INSERT INTO lan_chay (bat_dau, ket_thuc, nguon, trang_thai, loi, kich_hoat) VALUES (?,?,?,?,?,?)", [now, now, 'tat_ca', 'bo_qua', 'Không có mạng: bỏ qua lần chạy', trigger]);
+        result = { ok: false, offline: true };
         return;
       }
       log.info(`Bắt đầu thu thập (${trigger})`);
@@ -103,11 +106,13 @@ export function startIngest(trigger: string): Promise<void> {
       await refreshVectors();
       db.flushNow();
       log.info(`Kết thúc thu thập: ${JSON.stringify(sum.stats)}`);
+      result = { ok: true, offline: sum.offline, moi: sum.stats.reduce((a, x) => a + x.moi, 0), capNhat: sum.stats.reduce((a, x) => a + x.cap_nhat, 0), nguonLoi: sum.stats.filter((x) => x.loi).length };
     } catch (e: any) {
       log.error('Thu thập lỗi: ' + (e?.stack || e));
+      result = { ok: false, loi: String(e?.message || e).slice(0, 200) };
     } finally {
       ingesting = null;
-      send('ingest:status', { running: false, lastUpdate: db.meta('cap_nhat_lan_cuoi') || '' });
+      send('ingest:status', { running: false, lastUpdate: db.meta('cap_nhat_lan_cuoi') || '', result });
     }
   })();
   return ingesting;

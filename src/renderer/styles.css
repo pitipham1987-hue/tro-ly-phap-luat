@@ -28,6 +28,10 @@ button,input,select,textarea{font:inherit;color:inherit}
 .scope select option{background:var(--bg);color:var(--fg)}
 .page-title{font-weight:600;font-size:16px}
 .top-right{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--fg2);font-size:12.5px}
+.update-btn{padding:5px 12px;font-size:13px;white-space:nowrap}
+.update-btn.busy{cursor:progress}
+.ingest-badge.done{background:var(--bg3)}
+.ingest-badge.warn{color:var(--err,#b42318)}
 .ingest-badge{background:var(--bg3);border-radius:999px;padding:3px 10px}
 .icon-btn{border:0;background:transparent;border-radius:8px;padding:6px 8px;cursor:pointer}
 .icon-btn:hover{background:var(--bg3)}
@@ -105,3 +109,10 @@ a.src{color:var(--acc);cursor:pointer;text-decoration:underline;word-break:break
 .panel-body h3{margin:0 0 6px;font-size:15px}
 .err{color:#dc2626}
 @media (max-width:1180px){.kpis{grid-template-columns:repeat(3,1fr)}.panel{width:340px}}
+/* Thanh trên cùng có thêm nút "Cập nhật dữ liệu": cho chữ co lại thay vì tràn ngang ở cửa sổ hẹp. */
+.topbar{min-width:0}
+.top-right{min-width:0}
+.top-right .updated,.top-right .ingest-badge{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.top-right .ingest-badge{max-width:280px;flex-shrink:1}
+.top-right .update-btn,.top-right .icon-btn{flex-shrink:0}
+@media (max-width:1280px){.top-right .updated{max-width:170px}}
