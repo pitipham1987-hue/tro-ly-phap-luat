@@ -75,3 +75,56 @@ export function runs(db: Db) {
     rejected: db.all('SELECT nguon, ly_do, COUNT(*) AS n FROM ban_ghi_loai GROUP BY nguon, ly_do ORDER BY n DESC LIMIT 50'),
   };
 }
+
+/* ---------- Phản hồi 👍/👎 và bộ đo chất lượng (bản 1.3.0) ---------- */
+export const LY_DO_PHAN_HOI = ['Sai điều luật', 'Thiếu căn cứ', 'Hết hiệu lực', 'Không liên quan'];
+
+export function setFeedback(db: Db, tinNhanId: number, danhGia: number, lyDo: string[] = []) {
+  const m = db.get("SELECT id, hoi_thoai_id FROM tin_nhan WHERE id=? AND vai_tro='tro_ly'", [tinNhanId]);
+  if (!m) return { ok: false, error: 'Không tìm thấy câu trả lời.' };
+  if (danhGia === 0) { db.run('DELETE FROM phan_hoi WHERE tin_nhan_id=?', [tinNhanId]); return { ok: true }; }
+  const q = db.get("SELECT noi_dung FROM tin_nhan WHERE hoi_thoai_id=? AND vai_tro='nguoi_dung' AND id<? ORDER BY id DESC LIMIT 1", [m.hoi_thoai_id, tinNhanId])?.noi_dung || '';
+  const ly = lyDo.filter((x) => LY_DO_PHAN_HOI.includes(x)).join('; ');
+  const now = new Date().toISOString();
+  db.run(`INSERT INTO phan_hoi (tin_nhan_id, hoi_thoai_id, danh_gia, ly_do, cau_hoi, tao_luc, cap_nhat_luc) VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(tin_nhan_id) DO UPDATE SET danh_gia=excluded.danh_gia, ly_do=excluded.ly_do, cap_nhat_luc=excluded.cap_nhat_luc`, [tinNhanId, m.hoi_thoai_id, danhGia > 0 ? 1 : -1, danhGia > 0 ? '' : ly, q, now, now]);
+  return { ok: true };
+}
+
+/** Tuần bắt đầu thứ Hai (yyyy-mm-dd) theo giờ máy. */
+export function weekKey(iso: string): string {
+  const d = new Date(iso); if (isNaN(+d)) return '';
+  const day = (d.getDay() + 6) % 7; d.setDate(d.getDate() - day);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Theo tuần: số câu trả lời, tỉ lệ "không tìm thấy", số 👍/👎 và tỉ lệ 👎 trên số câu được đánh giá. */
+export function quality(db: Db) {
+  const fb = new Map(db.all('SELECT tin_nhan_id, danh_gia FROM phan_hoi').map((r) => [Number(r.tin_nhan_id), Number(r.danh_gia)]));
+  const weeks = new Map<string, { tuan: string; tra_loi: number; khong_tim_thay: number; thich: number; khong_thich: number }>();
+  for (const m of db.all("SELECT id, du_lieu, tao_luc FROM tin_nhan WHERE vai_tro='tro_ly'")) {
+    const k = weekKey(String(m.tao_luc)); if (!k) continue;
+    const w = weeks.get(k) || { tuan: k, tra_loi: 0, khong_tim_thay: 0, thich: 0, khong_thich: 0 };
+    w.tra_loi++;
+    let found = true; try { found = JSON.parse(m.du_lieu || '{}').found !== false; } catch { /* */ }
+    if (!found) w.khong_tim_thay++;
+    const f = fb.get(Number(m.id)); if (f === 1) w.thich++; else if (f === -1) w.khong_thich++;
+    weeks.set(k, w);
+  }
+  const rows = [...weeks.values()].sort((a, b) => a.tuan.localeCompare(b.tuan)).slice(-12).map((w) => ({
+    ...w, ti_le_khong_tim_thay: w.tra_loi ? Math.round((w.khong_tim_thay / w.tra_loi) * 100) : 0,
+    ti_le_khong_thich: w.thich + w.khong_thich ? Math.round((w.khong_thich / (w.thich + w.khong_thich)) * 100) : 0,
+  }));
+  const ly_do = db.all("SELECT ly_do FROM phan_hoi WHERE danh_gia=-1").flatMap((r) => String(r.ly_do || '').split('; ').filter(Boolean));
+  const theo_ly_do = LY_DO_PHAN_HOI.map((k) => ({ k, n: ly_do.filter((x) => x === k).length }));
+  return { tuan: rows, theo_ly_do, tong_khong_thich: Number(db.get('SELECT COUNT(*) n FROM phan_hoi WHERE danh_gia=-1')?.n || 0) };
+}
+
+/** Các câu bị 👎, dạng dùng được để bổ sung bộ kiểm thử B5b (câu hỏi, lý do, điều luật app đã trả). */
+export function dislikedForTests(db: Db) {
+  return db.all(`SELECT p.cau_hoi, p.ly_do, p.cap_nhat_luc, t.du_lieu FROM phan_hoi p JOIN tin_nhan t ON t.id=p.tin_nhan_id WHERE p.danh_gia=-1 ORDER BY p.cap_nhat_luc`).map((r) => {
+    let a: any = {}; try { a = JSON.parse(r.du_lieu || '{}'); } catch { /* */ }
+    return { cau_hoi: r.cau_hoi, ly_do: String(r.ly_do || '').split('; ').filter(Boolean), luc: r.cap_nhat_luc, tim_thay: a.found !== false,
+      dieu_luat_da_tra: (a.luat || []).map((l: any) => `${l.dieu} ${l.so_hieu}`), pham_vi: a.pham_vi || 'tat_ca', dang_hieu: a.dang_hieu || '' };
+  });
+}

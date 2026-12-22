@@ -1,11 +1,12 @@
 // Agent tổng hợp: truy xuất điều luật + vụ án, dựng câu trả lời 3 phần từ trích dẫn nguyên văn.
 // Không bao giờ tự viết điều luật, số bản án, tên tòa hay kết quả: mọi thông tin lấy từ kho dữ liệu.
-import type { AgentAnswer, CardVanBan, CardVuAn, KinhNghiem, PhamVi } from '../shared/types';
+import type { AgentAnswer, CardVanBan, CardVuAn, KinhNghiem, PhamVi, TheHieuLuc } from '../shared/types';
 import { OCR_NOTE, isOcr, splitSentences, stripOcrTag, tokenize } from '../shared/text';
 import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
 import { MIN_TOP_WEIGHTED } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
-import { queryVariants } from '../retrieval/query';
+import { queryVariants, rephraseSuggestions } from '../retrieval/query';
+import { tenPhamVi } from '../shared/scope';
 import type { DomainScore } from '../retrieval/domain';
 
 export const NOT_FOUND = 'Không tìm thấy căn cứ phù hợp trong kho dữ liệu.';
@@ -32,10 +33,14 @@ function bestSentences(text: string, q: string, n: number): string[] {
   return scored.slice(0, n).sort((a, b) => a.i - b.i).map((x) => x.s);
 }
 
-export function lawCard(r: LawRow): CardVanBan {
+export function lawCard(r: LawRow, hl?: TheHieuLuc): CardVanBan {
+  let warn = hieuLucWarning(r.tinh_trang_hieu_luc);
+  if (hl?.muc === 'het' && hl.thay_the.length) warn = `Văn bản đã hết hiệu lực; văn bản thay thế: ${hl.thay_the.map((x) => `${x.ten || 'văn bản'} số ${x.so_hieu}`).join('; ')}.`;
+  else if (hl?.muc === 'sua_doi' && hl.sua_doi_boi.length) warn = `Văn bản đã được sửa đổi, bổ sung bởi ${hl.sua_doi_boi.map((x) => `${x.ten || 'văn bản'} số ${x.so_hieu}`).join('; ')}; cần kiểm tra nội dung đã sửa đổi.`;
+  else if (hl?.muc === 'het' && !r.tinh_trang_hieu_luc) warn = 'Văn bản mới ghi rõ văn bản này đã hết hiệu lực; không còn áp dụng.';
   return { kind: 'luat', id: r.id, ten_van_ban: r.ten_van_ban || '', so_hieu: r.so_hieu_van_ban, dieu: [r.dieu, r.khoan].filter(Boolean).join(' '), tieu_de: r.tieu_de,
-    tinh_trang_hieu_luc: r.tinh_trang_hieu_luc || 'Chưa xác định', canh_bao_hieu_luc: hieuLucWarning(r.tinh_trang_hieu_luc),
-    canh_bao_ocr: isOcr(r.noi_dung) ? OCR_NOTE : '', trich: stripOcrTag(r.noi_dung), nguon_url: r.nguon_url };
+    tinh_trang_hieu_luc: r.tinh_trang_hieu_luc || 'Chưa xác định', canh_bao_hieu_luc: warn,
+    canh_bao_ocr: isOcr(r.noi_dung) ? OCR_NOTE : '', trich: stripOcrTag(r.noi_dung), nguon_url: r.nguon_url, ...(hl ? { hieu_luc: hl } : {}) };
 }
 export function caseCard(r: CaseRow): CardVuAn {
   return { kind: 'vu_an', id: r.id, so_hieu: r.so_hieu, nhom: r.nhom || 'khac', loai_ban_ghi: r.loai_ban_ghi === 'an_le' ? 'Án lệ' : 'Bản án', loai_an: r.loai_an || 'Chưa xác định',
@@ -57,12 +62,12 @@ function fuse<T extends { id: number }>(lists: T[][], limit: number): T[] {
 /** Đánh giá câu hỏi: kết quả từ khóa, kết quả theo nghĩa và có đủ căn cứ để trả lời hay không. */
 export function retrieve(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null, dom?: DomainScore | null) {
   const caseHits = rt.searchCases(question, scope, 3);
-  const lawHits = rt.searchLaws(question, 3);
+  const lawHits = rt.searchLaws(question, 3, scope);
   const lexBest = Math.max(0, ...[...caseHits, ...lawHits].map((h: any) => h.coverageW ?? 0));
   let ok = lexBest >= MIN_TOP_WEIGHTED;
   let semLaws: LawRow[] = []; let semCases: CaseRow[] = []; let semTop = 0;
   if (qv && rt.hasVectors) {
-    const sl = rt.semanticLaws(qv, 6); const sc = rt.semanticCases(qv, scope, 4);
+    const sl = rt.semanticLaws(qv, 6, scope); const sc = rt.semanticCases(qv, scope, 4);
     semTop = Math.max(0, sl[0]?.sim ?? 0, sc[0]?.sim ?? 0);
     ok = semTop >= SEM.FOUND || lexBest >= MIN_TOP_WEIGHTED;
     // Câu hỏi ngoài lĩnh vực pháp luật (nấu ăn, thời tiết...): dù trùng vài từ khóa cũng không trả lời.
@@ -80,8 +85,9 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?
   const cases = r.cases;
   const laws: LawRow[] = [...r.laws];
   for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
+  const card = (l: LawRow) => lawCard(l, rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc));
 
-  if (!cases.length && !laws.length) return { found: false, markdown: NOT_FOUND, luat: [], vu_an: [], kinh_nghiem: [], che_do: 'cuc_bo' };
+  if (!cases.length && !laws.length) return notFound(rt, question, scope, qv, dom);
 
   const kn: KinhNghiem[] = [];
   for (const c of cases) {
@@ -90,14 +96,24 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?
     const ocr = isOcr(src.t);
     for (const s of bestSentences(stripOcrTag(src.t), queryVariants(question).join(' '), 2)) kn.push({ vu_an_id: c.id, so_hieu: c.so_hieu, phan: src.p, diem: s, ...(ocr ? { ocr } : {}) });
   }
-  const luat = laws.map(lawCard);
+  const luat = laws.map(card);
+  // Mọi điều luật tìm được đều hết hiệu lực: nói rõ, và tìm điều tương ứng trong văn bản thay thế (nếu có trong kho).
+  const tatCaHet = luat.length > 0 && luat.every((l) => l.hieu_luc?.muc === 'het');
+  if (tatCaHet) {
+    const moi = [...new Set(luat.flatMap((l) => l.hieu_luc!.thay_the.map((x) => x.so_hieu)))];
+    if (moi.length) {
+      const hits = [...(qv && rt.hasVectors ? rt.semanticLaws(qv, 2, 'tat_ca', moi).filter((x) => x.sim >= SEM.FOUND - 0.03).map((x) => x.item) : []), ...rt.searchLaws(question, 2, 'tat_ca', moi).map((h: any) => h.item)];
+      for (const h of hits) if (!luat.some((x) => x.id === h.id) && luat.length < 6) luat.push(card(h));
+    }
+  }
   const vu_an = cases.map(caseCard);
 
   const md: string[] = [];
+  if (tatCaHet) md.push('> ⚠️ Mọi điều luật tìm được cho câu hỏi này đều đã hết hiệu lực. Không dùng các điều này làm căn cứ; hãy xem văn bản thay thế ghi trên từng thẻ.', '');
   md.push('### Căn cứ pháp luật');
-  if (!luat.length) md.push('Không tìm thấy điều luật phù hợp trong kho dữ liệu.');
+  if (!luat.length) md.push('Không tìm thấy điều luật phù hợp trong kho dữ liệu' + (scope === 'tat_ca' || scope === 'dan_su' || scope === 'hinh_su' ? '.' : ` thuộc lĩnh vực ${tenPhamVi(scope)}.`));
   for (const l of luat) {
-    md.push(`- **${l.dieu}${l.tieu_de ? '. ' + l.tieu_de : ''}** — ${l.ten_van_ban || 'Văn bản'} (số hiệu ${l.so_hieu}) — Tình trạng hiệu lực: ${l.tinh_trang_hieu_luc}`);
+    md.push(`- **${l.dieu}${l.tieu_de ? '. ' + l.tieu_de : ''}** — ${l.ten_van_ban || 'Văn bản'} (số hiệu ${l.so_hieu}) — Tình trạng hiệu lực: ${l.hieu_luc?.nhan || l.tinh_trang_hieu_luc}`);
     if (l.canh_bao_hieu_luc) md.push(`  - ⚠️ ${l.canh_bao_hieu_luc}`);
     if (l.canh_bao_ocr) md.push(`  - ⚠️ ${l.canh_bao_ocr}`);
   }
@@ -110,7 +126,25 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?
   md.push('', '### Kinh nghiệm xử lý');
   if (!kn.length) md.push('Chưa có đoạn "nội dung án lệ" hoặc "nhận định của Tòa" phù hợp trong kho dữ liệu.');
   for (const k of kn) md.push(`- “${excerpt(k.diem, 500)}” *(${k.so_hieu}, ${k.phan}${k.ocr ? ', bản nhận dạng chữ OCR' : ''})*`);
-  return { found: true, markdown: md.join('\n'), luat, vu_an, kinh_nghiem: kn, che_do: 'cuc_bo' };
+  return { found: true, markdown: md.join('\n'), luat, vu_an, kinh_nghiem: kn, che_do: 'cuc_bo', pham_vi: scope, ...(tatCaHet ? { tat_ca_het_hieu_luc: true } : {}) };
+}
+
+/** Không đủ căn cứ: nói rõ, gợi ý 3 cách hỏi khác và (với câu hỏi pháp luật) điều luật gần nhất, đánh dấu "gần đúng". */
+function notFound(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null, dom?: DomainScore | null): AgentAnswer {
+  const ngoaiLinhVuc = !!dom && !dom.isLegal;
+  const near: LawRow[] = [];
+  if (!ngoaiLinhVuc) {
+    const sem = qv && rt.hasVectors ? rt.semanticLaws(qv, 2, scope).filter((x) => x.sim >= SEM.FOUND - 0.06).map((x) => x.item) : [];
+    const lex = rt.nearLaws(question, 2, scope).filter((h: any) => h.coverageW >= 0.25).map((h: any) => h.item as LawRow);
+    for (const l of [...sem, ...lex]) if (!near.some((x) => x.id === l.id) && near.length < 2) near.push(l);
+  }
+  const goi_y = ngoaiLinhVuc ? [] : rephraseSuggestions(question, near.map((l) => String(l.tieu_de || '')).filter(Boolean));
+  const luat = near.map((l) => ({ ...lawCard(l, rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc)), gan_dung: true }));
+  const md = [NOT_FOUND];
+  if (scope !== 'tat_ca') md.push(`(Phạm vi đang chọn: ${tenPhamVi(scope)}.)`);
+  if (goi_y.length) md.push('', 'Có thể hỏi lại theo cách khác:', ...goi_y.map((g) => `- ${g}`));
+  if (luat.length) md.push('', 'Điều luật gần nhất (gần đúng, chưa đủ căn cứ, chỉ để tự xem thêm):', ...luat.map((l) => `- ${l.dieu}${l.tieu_de ? '. ' + l.tieu_de : ''} — ${l.ten_van_ban || 'Văn bản'} (số hiệu ${l.so_hieu})`));
+  return { found: false, markdown: md.join('\n'), luat, vu_an: [], kinh_nghiem: [], che_do: 'cuc_bo', pham_vi: scope, goi_y_hoi_lai: goi_y };
 }
 
 /** Kiểm tra câu LLM viết: mọi số hiệu / số Điều phải có trong nguồn đã cung cấp. */

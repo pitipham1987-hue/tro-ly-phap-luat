@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS dieu_luat (
 CREATE TABLE IF NOT EXISTS hoi_thoai (id INTEGER PRIMARY KEY AUTOINCREMENT, tieu_de TEXT, pham_vi TEXT, tao_luc TEXT, cap_nhat_luc TEXT);
 CREATE TABLE IF NOT EXISTS tin_nhan (id INTEGER PRIMARY KEY AUTOINCREMENT, hoi_thoai_id INTEGER, vai_tro TEXT, noi_dung TEXT, du_lieu TEXT, tao_luc TEXT);
 CREATE INDEX IF NOT EXISTS ix_tin_nhan ON tin_nhan(hoi_thoai_id);
+CREATE TABLE IF NOT EXISTS phan_hoi (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tin_nhan_id INTEGER NOT NULL UNIQUE, hoi_thoai_id INTEGER, danh_gia INTEGER NOT NULL, ly_do TEXT DEFAULT '',
+  cau_hoi TEXT, tao_luc TEXT, cap_nhat_luc TEXT);
 CREATE TABLE IF NOT EXISTS anh_xa_luat (luat_chuan TEXT PRIMARY KEY, ten_trich_dan TEXT, so_hieu_van_ban TEXT);
 CREATE TABLE IF NOT EXISTS vec_dieu_luat (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);
 CREATE TABLE IF NOT EXISTS vec_vu_an (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);

@@ -1,24 +1,41 @@
 // Giao diện: 6 màn hình (Chat, Tổng quan, Kho vụ án, Kho điều luật, Trạng thái thu thập, Cài đặt) + Giới thiệu.
 import { barChart, donut } from './charts';
 import { esc, renderMarkdown } from './markdown';
+import { LINH_VUC } from '../shared/scope';
 
 declare global { interface Window { api: any } }
 const api = window.api;
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const $$ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll(s)] as T[];
 
-type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'runs' | 'settings' | 'about';
+type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'cite' | 'runs' | 'settings' | 'about';
 const state = { view: 'chat' as View, convId: null as number | null, busy: false, theme: 'sang', settings: null as any };
-const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
+const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', cite: 'Kiểm tra trích dẫn', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
 const NGUON: Record<string, string> = { anle: 'Án lệ – TANDTC', congbobanan: 'Công bố bản án', vbpl: 'vbpl.vn', vanbanchinhphu: 'vanban.chinhphu.vn', tat_ca: 'Tất cả nguồn' };
 
 const fmtTime = (iso: string) => { if (!iso) return 'chưa có'; const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString('vi-VN', { hour12: false }); };
 const pill = (t: string) => { const l = (t || '').toLowerCase(); const c = /^còn hiệu lực/.test(l) ? 'ok' : /hết hiệu lực|bãi bỏ|thay thế|ngưng/.test(l) ? 'bad' : 'unk'; return `<span class="pill ${c}">${esc(t || 'Chưa xác định')}</span>`; };
+/** Huy hiệu hiệu lực (bản 1.3.0): xanh còn hiệu lực, vàng đã sửa đổi, đỏ hết hiệu lực, xám chưa xác định. */
+const HL_CLASS: Record<string, string> = { con: 'ok', sua_doi: 'mid', het: 'bad', chua_co: 'unk', chua_ro: 'unk' };
+function hlBadge(hl: any, fallback?: string): string {
+  if (!hl) return pill(fallback || '');
+  const date = hl.ngay_du_lieu ? ` title="Dữ liệu hiệu lực lấy ngày ${esc(hl.ngay_du_lieu)}"` : '';
+  return `<span class="pill ${HL_CLASS[hl.muc] || 'unk'}" data-hl="${esc(hl.muc)}"${date}>${esc(hl.nhan)}</span>`;
+}
+function hlLinks(hl: any): string {
+  if (!hl) return '';
+  const rows = [...(hl.thay_the || []).map((x: any) => ['Văn bản thay thế', x]), ...(hl.sua_doi_boi || []).map((x: any) => ['Văn bản sửa đổi', x])];
+  if (!rows.length && !hl.ngay_du_lieu) return '';
+  return `<div class="hl-links">${rows.map(([k, x]: any) => `<div><b>${k}:</b> ${esc(x.ten || 'Văn bản')} số ${esc(x.so_hieu)} <button class="btn mini" data-open-vb="${esc(x.so_hieu)}">Mở ${esc(x.so_hieu)}</button><div class="hint">Căn cứ: ${esc(x.can_cu)}</div></div>`).join('')}
+    ${hl.ngay_du_lieu ? `<div class="hint">Dữ liệu hiệu lực lấy ngày ${esc(hl.ngay_du_lieu)}.</div>` : ''}</div>`;
+}
 const srcLink = (url: string) => url ? `<a class="src" data-href="${esc(url)}" role="link" tabindex="0">${esc(url)}</a>` : '<span class="err">Thiếu link nguồn</span>';
 
 document.addEventListener('click', (e) => {
   const a = (e.target as HTMLElement).closest('a.src') as HTMLElement | null;
-  if (a) { e.preventDefault(); api.openExternal(a.dataset.href); }
+  if (a) { e.preventDefault(); api.openExternal(a.dataset.href); return; }
+  const vb = (e.target as HTMLElement).closest('[data-open-vb]') as HTMLElement | null;
+  if (vb) { e.preventDefault(); e.stopPropagation(); lawSearch = vb.dataset.openVb || ''; lawTab = 'dieu'; nav('laws'); }
 });
 
 /* ---------- Khung chung ---------- */
@@ -57,7 +74,7 @@ function nav(v: View) {
   $('#page-title').textContent = TITLES[v];
   $('#scope-wrap').style.display = v === 'chat' ? '' : 'none';
   closePanel();
-  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
+  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, cite: viewCite, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
 }
 
 function openPanel(title: string, html: string) { $('#panel-title').textContent = title; $('#panel-body').innerHTML = html; $('#panel').hidden = false; }
@@ -71,13 +88,38 @@ async function loadHistory() {
 }
 
 /* ---------- Chat ---------- */
-function answerHtml(a: any): string {
-  if (!a.found) return `<div class="notfound">${esc(a.markdown)}</div>`;
-  const luat = a.luat.map((l: any, i: number) => `<button class="card" data-card="luat" data-i="${i}" data-so-hieu="${esc(l.so_hieu)}" data-dieu="${esc(l.dieu)}">
-    <div class="t">${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</div>
+const LY_DO = ['Sai điều luật', 'Thiếu căn cứ', 'Hết hiệu lực', 'Không liên quan'];
+function lawCardHtml(l: any, i: number): string {
+  return `<button class="card${l.gan_dung ? ' near' : ''}" data-card="luat" data-i="${i}" data-so-hieu="${esc(l.so_hieu)}" data-dieu="${esc(l.dieu)}"${l.gan_dung ? ' data-gan-dung="1"' : ''}>
+    ${l.gan_dung ? '<div class="near-tag">Gần đúng</div>' : ''}<div class="t">${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</div>
     <div class="m">${esc(l.ten_van_ban || 'Văn bản')} · Số hiệu ${esc(l.so_hieu)}</div>
-    <div class="m">Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</div>
-    ${l.canh_bao_hieu_luc ? `<div class="w">⚠️ ${esc(l.canh_bao_hieu_luc)}</div>` : ''}${l.canh_bao_ocr ? `<div class="w">⚠️ ${esc(l.canh_bao_ocr)}</div>` : ''}</button>`).join('');
+    <div class="m">Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</div>
+    ${l.canh_bao_hieu_luc ? `<div class="w">⚠️ ${esc(l.canh_bao_hieu_luc)}</div>` : ''}${l.canh_bao_ocr ? `<div class="w">⚠️ ${esc(l.canh_bao_ocr)}</div>` : ''}</button>`;
+}
+/** Hàng thao tác dưới câu trả lời: 👍/👎 (kèm lý do), xuất Word/PDF. */
+function actionsHtml(id: number | null, fb?: { danh_gia?: number; ly_do?: string }): string {
+  if (!id) return '';
+  const d = Number(fb?.danh_gia || 0); const chosen = String(fb?.ly_do || '').split('; ').filter(Boolean);
+  return `<div class="ans-actions" data-tin-nhan="${id}">
+    <button class="icon-btn fb${d === 1 ? ' on' : ''}" data-fb="1" title="Câu trả lời hữu ích" aria-label="Hữu ích" aria-pressed="${d === 1}">👍</button>
+    <button class="icon-btn fb${d === -1 ? ' on' : ''}" data-fb="-1" title="Câu trả lời chưa đạt" aria-label="Chưa đạt" aria-pressed="${d === -1}">👎</button>
+    <span class="sep"></span>
+    <button class="btn mini" data-export="docx" title="Xuất câu trả lời ra Word">⤓ Word</button>
+    <button class="btn mini" data-export="pdf" title="Xuất câu trả lời ra PDF">⤓ PDF</button>
+    <span class="ans-msg hint" aria-live="polite"></span>
+    <div class="fb-reasons" ${d === -1 ? '' : 'hidden'}>Lý do: ${LY_DO.map((r) => `<button class="chip${chosen.includes(r) ? ' on' : ''}" data-ly-do="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>`;
+}
+
+function answerHtml(a: any, id: number | null = null, fb?: any): string {
+  const ctx = a.dang_hieu ? `<div class="ctx" data-dang-hieu>Đang hiểu: <b>${esc(a.dang_hieu)}</b> <button class="btn mini" data-hoi-rieng title="Bỏ ngữ cảnh câu trước, chỉ tìm theo câu này">Hỏi riêng câu này</button></div>` : '';
+  if (!a.found) {
+    const goiY = (a.goi_y_hoi_lai || []).map((g: string) => `<button class="chip" data-reask="${esc(g)}">${esc(g)}</button>`).join('');
+    const near = (a.luat || []).map((l: any, i: number) => lawCardHtml(l, i)).join('');
+    return `${ctx}<div class="notfound">${esc((a.markdown || '').split('\n')[0])}</div>
+      ${goiY ? `<div class="sec"><h4>Có thể hỏi lại theo cách khác</h4><div class="chips" data-goi-y>${goiY}</div></div>` : ''}
+      ${near ? `<div class="sec"><h4>Điều luật gần nhất (gần đúng, chưa đủ căn cứ)</h4><div class="cards">${near}</div></div>` : ''}${actionsHtml(id, fb)}`;
+  }
+  const luat = a.luat.map((l: any, i: number) => lawCardHtml(l, i)).join('');
   const vu = a.vu_an.map((v: any, i: number) => `<button class="card" data-card="vu_an" data-i="${i}" data-so-hieu="${esc(v.so_hieu)}" data-nhom="${esc(v.nhom || '')}">
     <div class="t">${esc(v.so_hieu)}</div>
     <div class="m">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)}</div>
@@ -85,9 +127,36 @@ function answerHtml(a: any): string {
     <div class="m">Kết quả: ${esc(v.ket_qua.length > 140 ? v.ket_qua.slice(0, 140) + '…' : v.ket_qua)}</div>${v.canh_bao_ocr ? `<div class="w">⚠️ ${esc(v.canh_bao_ocr)}</div>` : ''}</button>`).join('');
   const sumMatch = a.che_do === 'llm' ? (a.markdown.split('### Kinh nghiệm xử lý')[1] || '').split('*Các trích dẫn nguyên văn:*')[0] : '';
   const kn = a.kinh_nghiem.map((k: any, i: number) => `<div class="kn" data-card="kn" data-i="${i}" role="button" tabindex="0">“${esc(k.diem)}” <small>(${esc(k.so_hieu)}, ${esc(k.phan)}${k.ocr ? ', bản nhận dạng chữ OCR' : ''})</small></div>`).join('');
-  return `<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>
+  const het = a.tat_ca_het_hieu_luc ? '<div class="banner bad" data-het-hieu-luc>⚠️ Mọi điều luật tìm được cho câu hỏi này đều đã hết hiệu lực. Không dùng các điều này làm căn cứ; hãy xem văn bản thay thế trên từng thẻ.</div>' : '';
+  const kt = a.kiem_tra ? `<div class="hint kiem-tra" data-kiem-tra="${a.kiem_tra.khop}/${a.kiem_tra.tong}">✔ Đã đối chiếu ${a.kiem_tra.khop}/${a.kiem_tra.tong} trích dẫn với kho dữ liệu.</div>` : '';
+  return `${ctx}${het}<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>
     <div class="sec"><h4>Vụ án tương tự</h4>${vu ? `<div class="cards">${vu}</div>` : '<div class="notfound">Không tìm thấy vụ án phù hợp trong kho dữ liệu với phạm vi đã chọn.</div>'}</div>
-    <div class="sec"><h4>Kinh nghiệm xử lý</h4>${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>`;
+    <div class="sec"><h4>Kinh nghiệm xử lý</h4>${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>${kt}${actionsHtml(id, fb)}`;
+}
+
+/** Gắn sự kiện cho hàng thao tác, gợi ý hỏi lại và nút "Hỏi riêng câu này". */
+function bindAnswer(root: HTMLElement, a: any, question: string) {
+  bindCards(root, a);
+  root.querySelectorAll<HTMLElement>('[data-reask]').forEach((b) => b.addEventListener('click', () => ask(b.dataset.reask || '')));
+  root.querySelector<HTMLElement>('[data-hoi-rieng]')?.addEventListener('click', () => ask(question, { khongNguCanh: true }));
+  const bar = root.querySelector<HTMLElement>('.ans-actions'); if (!bar) return;
+  const id = Number(bar.dataset.tinNhan); const msg = bar.querySelector('.ans-msg') as HTMLElement;
+  const reasons = () => [...bar.querySelectorAll<HTMLElement>('.chip.on')].map((c) => c.dataset.lyDo || '');
+  bar.querySelectorAll<HTMLElement>('[data-fb]').forEach((b) => b.addEventListener('click', async () => {
+    const v = Number(b.dataset.fb); const on = b.classList.contains('on');
+    const next = on ? 0 : v;
+    await api.setFeedback(id, next, next === -1 ? reasons() : []);
+    bar.querySelectorAll<HTMLElement>('[data-fb]').forEach((x) => { const sel = Number(x.dataset.fb) === next; x.classList.toggle('on', sel); x.setAttribute('aria-pressed', String(sel)); });
+    (bar.querySelector('.fb-reasons') as HTMLElement).hidden = next !== -1;
+    msg.textContent = next === 1 ? 'Cảm ơn, đã ghi nhận.' : next === -1 ? 'Đã ghi nhận. Chọn lý do để giúp cải thiện.' : 'Đã bỏ đánh giá.';
+  }));
+  bar.querySelectorAll<HTMLElement>('[data-ly-do]').forEach((c) => c.addEventListener('click', async () => { c.classList.toggle('on'); await api.setFeedback(id, -1, reasons()); msg.textContent = 'Đã lưu lý do.'; }));
+  bar.querySelectorAll<HTMLElement>('[data-export]').forEach((b) => b.addEventListener('click', async () => {
+    msg.textContent = 'Đang xuất…';
+    const r = await api.exportAnswer(id, b.dataset.export);
+    msg.textContent = r.ok ? `Đã lưu: ${r.file}` : r.canceled ? '' : (r.error || 'Không xuất được tệp.');
+    if (r.ok) msg.dataset.file = r.file;
+  }));
 }
 
 function bindCards(root: HTMLElement, a: any) {
@@ -95,8 +164,8 @@ function bindCards(root: HTMLElement, a: any) {
     const i = Number(el.dataset.i);
     if (el.dataset.card === 'luat') {
       const l = a.luat[i];
-      openPanel('Căn cứ pháp luật', `<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban)} · Số hiệu ${esc(l.so_hieu)}</div>
-        <p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p>${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ''}
+      openPanel(l.gan_dung ? 'Điều luật gần đúng' : 'Căn cứ pháp luật', `${l.gan_dung ? '<p class="card w" style="cursor:default">Điều luật gần nhất, chưa đủ căn cứ để trả lời câu hỏi. Chỉ để tự xem thêm.</p>' : ''}<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban)} · Số hiệu ${esc(l.so_hieu)}</div>
+        <p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ''}
         <h4>Nguyên văn</h4><div class="quote">${esc(l.trich)}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
     } else if (el.dataset.card === 'vu_an') {
       const v = a.vu_an[i];
@@ -114,17 +183,22 @@ function msgBot(inner: string) { return `<div class="msg bot"><div class="who"><
 
 async function viewChat() {
   const v = $('#view');
-  v.innerHTML = `<div class="chat"><div class="messages" id="messages"><div class="col" id="col"></div></div>
+  v.innerHTML = `<div class="chat">${state.convId ? `<div class="conv-bar"><span class="hint">Xuất cả cuộc trò chuyện:</span><button class="btn mini" data-export-conv="docx">⤓ Word</button><button class="btn mini" data-export-conv="pdf">⤓ PDF</button><span class="hint" id="conv-msg" aria-live="polite"></span></div>` : ''}<div class="messages" id="messages"><div class="col" id="col"></div></div>
     <div class="composer"><div class="box"><textarea id="q" rows="1" placeholder="Nhập câu hỏi về pháp luật, xét xử…" aria-label="Câu hỏi"></textarea><button class="send" id="send" aria-label="Gửi" title="Gửi" disabled>↑</button></div>
     <div class="disclaimer">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</div></div></div>`;
   const col = $('#col');
   if (state.convId) {
     const { conv, messages } = await api.getConversation(state.convId);
     if (conv) ($('#scope') as HTMLSelectElement).value = conv.pham_vi;
+    let lastQ = '';
     for (const m of messages) {
-      if (m.vai_tro === 'nguoi_dung') col.insertAdjacentHTML('beforeend', msgUser(m.noi_dung));
-      else { col.insertAdjacentHTML('beforeend', msgBot(m.du_lieu ? answerHtml(m.du_lieu) : `<div class="md">${renderMarkdown(m.noi_dung)}</div>`)); if (m.du_lieu) bindCards(col.lastElementChild as HTMLElement, m.du_lieu); }
+      if (m.vai_tro === 'nguoi_dung') { lastQ = m.noi_dung; col.insertAdjacentHTML('beforeend', msgUser(m.noi_dung)); }
+      else {
+        col.insertAdjacentHTML('beforeend', msgBot(m.du_lieu ? answerHtml(m.du_lieu, m.id, { danh_gia: m.danh_gia, ly_do: m.ly_do_phan_hoi }) : `<div class="md">${renderMarkdown(m.noi_dung)}</div>`));
+        if (m.du_lieu) bindAnswer(col.lastElementChild as HTMLElement, m.du_lieu, lastQ);
+      }
     }
+    bindConvExport();
     $('#messages').scrollTop = 1e9;
   } else {
     const sug = await api.suggestions();
@@ -141,7 +215,15 @@ async function viewChat() {
   ta.focus();
 }
 
-async function ask(q: string) {
+function bindConvExport() {
+  $$('[data-export-conv]').forEach((b) => b.addEventListener('click', async () => {
+    const m = $('#conv-msg'); m.textContent = 'Đang xuất…';
+    const r = await api.exportConversation(state.convId, b.dataset.exportConv);
+    m.textContent = r.ok ? `Đã lưu: ${r.file}` : r.canceled ? '' : (r.error || 'Không xuất được tệp.');
+  }));
+}
+
+async function ask(q: string, opts?: { khongNguCanh?: boolean }) {
   q = q.trim(); if (!q || state.busy) return;
   state.busy = true;
   const col = $('#col'); if (!state.convId) col.innerHTML = '';
@@ -155,12 +237,14 @@ async function ask(q: string) {
   const off1 = api.onDelta((p: any) => { if (p.reqId !== reqId) return; text += p.delta; stream.innerHTML = renderMarkdown(text); $('#messages').scrollTop = 1e9; });
   const done = new Promise<any>((resolve) => { const off2 = api.onDone((p: any) => { if (p.reqId === reqId) { off2(); resolve(p); } }); });
   try {
-    await api.ask(reqId, state.convId, q, ($('#scope') as HTMLSelectElement).value);
+    const wasNew = !state.convId;
+    await api.ask(reqId, state.convId, q, ($('#scope') as HTMLSelectElement).value, opts);
     const p = await done;
     state.convId = p.convId;
-    box.innerHTML = answerHtml(p.answer);
+    box.innerHTML = answerHtml(p.answer, p.tinNhanId);
     box.dataset.mode = p.answer.found ? 'found' : 'notfound';
-    bindCards(box, p.answer);
+    bindAnswer(box, p.answer, q);
+    if (wasNew && !$('.conv-bar')) { $('.chat').insertAdjacentHTML('afterbegin', `<div class="conv-bar"><span class="hint">Xuất cả cuộc trò chuyện:</span><button class="btn mini" data-export-conv="docx">⤓ Word</button><button class="btn mini" data-export-conv="pdf">⤓ PDF</button><span class="hint" id="conv-msg" aria-live="polite"></span></div>`); bindConvExport(); }
     loadHistory();
   } catch (e: any) { box.innerHTML = `<div class="notfound err">Lỗi: ${esc(e?.message || e)}</div>`; }
   finally { off1(); state.busy = false; $('#messages').scrollTop = 1e9; }
@@ -168,7 +252,7 @@ async function ask(q: string) {
 
 /* ---------- Tổng quan ---------- */
 async function viewDashboard() {
-  const d = await api.dashboard();
+  const d = await api.dashboard(); const ql = await api.quality();
   const k = d.kpi;
   $('#view').innerHTML = `<div class="page"><div class="kpis">
     <div class="kpi" data-kpi="tong_vu_an"><div class="v">${k.tong_vu_an}</div><div class="l">Tổng số vụ án</div></div>
@@ -181,8 +265,19 @@ async function viewDashboard() {
       <div class="chart"><h3>Theo cấp xét xử</h3>${donut(d.theo_cap, { id: 'cap_xet_xu', label: 'Số vụ án theo cấp xét xử' })}</div>
       <div class="chart"><h3>Theo tòa án (10 tòa nhiều nhất)</h3>${barChart(d.theo_toa, { id: 'toa_an', label: 'Số vụ án theo tòa', horizontal: true })}</div>
       <div class="chart"><h3>Theo năm</h3>${barChart(d.theo_nam, { id: 'nam', label: 'Số vụ án theo năm' })}</div>
+      <div class="chart" style="grid-column:1/-1" data-quality><h3>Chất lượng câu trả lời theo tuần</h3>${qualityTable(ql)}
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button class="btn mini" id="export-disliked" ${ql.tong_khong_thich ? '' : 'disabled'}>⤓ Xuất ${ql.tong_khong_thich} câu bị 👎 để bổ sung kiểm thử</button><span class="hint" id="q-msg" aria-live="polite"></span></div></div>
       <div class="chart" style="grid-column:1/-1"><h3>Số bản ghi mới theo từng lần cập nhật</h3>${barChart(d.theo_lan_cap_nhat.map((x: any) => ({ k: fmtTime(x.k).replace(/:\d\d$/, ''), n: Number(x.n) })), { id: 'lan_cap_nhat', label: 'Bản ghi mới theo lần cập nhật', horizontal: true })}</div>
     </div></div>`;
+  $('#export-disliked')?.addEventListener('click', async () => { const r = await api.exportDisliked(); $('#q-msg').textContent = r.ok ? `Đã lưu: ${r.file}` : r.canceled ? '' : (r.error || 'Không xuất được tệp.'); });
+}
+
+function qualityTable(ql: any): string {
+  if (!ql.tuan.length) return '<div class="chart-empty">Chưa có câu hỏi nào. Tỉ lệ "không tìm thấy" và tỉ lệ 👎 sẽ hiện ở đây theo từng tuần.</div>';
+  const ly = ql.theo_ly_do.filter((x: any) => x.n).map((x: any) => `${esc(x.k)}: ${x.n}`).join(' · ');
+  return `<table class="grid" id="quality-table"><thead><tr><th>Tuần bắt đầu</th><th>Số câu trả lời</th><th>Không tìm thấy</th><th>👍</th><th>👎</th><th>Tỉ lệ 👎</th></tr></thead><tbody>${ql.tuan.map((w: any) => `<tr data-tuan="${esc(w.tuan)}">
+    <td>${esc(w.tuan.split('-').reverse().join('/'))}</td><td>${w.tra_loi}</td><td data-ktt="${w.khong_tim_thay}">${w.khong_tim_thay} (${w.ti_le_khong_tim_thay}%)</td><td>${w.thich}</td><td data-kt="${w.khong_thich}">${w.khong_thich}</td><td>${w.thich + w.khong_thich ? w.ti_le_khong_thich + '%' : '—'}</td></tr>`).join('')}</tbody></table>
+    ${ly ? `<div class="hint" style="margin-top:6px">Lý do 👎: ${ly}</div>` : ''}`;
 }
 
 /* ---------- Kho vụ án ---------- */
@@ -226,11 +321,14 @@ function ocrNote(...p: string[]): string {
 
 /* ---------- Kho điều luật ---------- */
 let lawTab: 'dieu' | 'vanBan' = 'dieu';
+/** Từ khóa đặt sẵn khi mở Kho điều luật từ nút "Mở văn bản thay thế". */
+let lawSearch = '';
 async function viewLaws() {
   $('#view').innerHTML = `<div class="page"><div class="tabs"><button data-t="dieu">Điều luật</button><button data-t="vanBan">Văn bản</button></div>
     <div class="filters"><input type="search" id="lq" placeholder="Tìm điều luật, văn bản, số hiệu…" aria-label="Tìm kiếm điều luật"></div><div class="hint" id="lcount"></div><table class="grid" id="ltable"></table></div>`;
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => { lawTab = b.dataset.t as any; renderLaws(); }));
   $('#lq').addEventListener('input', () => renderLaws());
+  if (lawSearch) { ($('#lq') as HTMLInputElement).value = lawSearch; lawSearch = ''; }
   renderLaws();
 }
 async function renderLaws() {
@@ -240,17 +338,46 @@ async function renderLaws() {
     $('#lcount').textContent = `${r.dieu.length} điều luật`;
     $('#ltable').innerHTML = `<thead><tr><th>Điều</th><th>Văn bản</th><th>Tình trạng hiệu lực</th><th>Nguồn</th></tr></thead><tbody>${r.dieu.map((x: any) => `<tr class="click" data-id="${x.id}">
       <td><b>${esc(x.dieu)}</b>${x.moi ? '<span class="badge-new">Mới</span>' : ''}<div>${esc(x.tieu_de)}</div></td><td>${esc(x.ten_van_ban || '—')}<div class="hint">${esc(x.so_hieu_van_ban)}</div></td>
-      <td>${pill(x.tinh_trang_hieu_luc)}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="4">Không có điều luật phù hợp.</td></tr>'}</tbody>`;
+      <td>${hlBadge(x.hieu_luc, x.tinh_trang_hieu_luc)}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="4">Không có điều luật phù hợp.</td></tr>'}</tbody>`;
     $$('#ltable tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
       if ((e.target as HTMLElement).closest('a.src')) return;
       const l = await api.getLaw(Number(tr.dataset.id));
-      openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Tình trạng hiệu lực: ${pill(l.tinh_trang_hieu_luc)}</p>${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+      openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
     }));
   } else {
     $('#lcount').textContent = `${r.vanBan.length} văn bản`;
     $('#ltable').innerHTML = `<thead><tr><th>Số hiệu</th><th>Tên văn bản</th><th>Ngày ban hành</th><th>Tình trạng hiệu lực</th><th>Nguồn</th></tr></thead><tbody>${r.vanBan.map((x: any) => `<tr>
-      <td><b>${esc(x.so_hieu)}</b>${x.moi ? '<span class="badge-new">Mới</span>' : ''}</td><td>${esc(x.ten)}</td><td>${esc(x.ngay_ban_hanh || '—')}</td><td>${pill(x.tinh_trang_hieu_luc)}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="5">Không có văn bản phù hợp.</td></tr>'}</tbody>`;
+      <td><b>${esc(x.so_hieu)}</b>${x.moi ? '<span class="badge-new">Mới</span>' : ''}</td><td>${esc(x.ten)}</td><td>${esc(x.ngay_ban_hanh || '—')}</td><td>${hlBadge(x.hieu_luc, x.tinh_trang_hieu_luc)}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="5">Không có văn bản phù hợp.</td></tr>'}</tbody>`;
   }
+}
+
+/* ---------- Kiểm tra trích dẫn ---------- */
+const MUC_TD: Record<string, [string, string]> = { khop: ['Khớp', 'ok'], khong_khop: ['Không khớp nội dung', 'mid'], khong_tim_thay: ['Không tìm thấy', 'bad'] };
+async function viewCite() {
+  $('#view').innerHTML = `<div class="page cite"><p class="hint">Dán một đoạn đơn, bản luận cứ hoặc văn bản có trích dẫn. App tách mọi cụm "Điều X Luật/Bộ luật Y", "Bản án số …", "Án lệ số …" rồi đối chiếu với kho dữ liệu trên máy: có tồn tại không, còn hiệu lực không, nội dung điều có chứa ý mà đoạn văn nêu không.</p>
+    <textarea id="cite-text" rows="8" placeholder="Ví dụ: Căn cứ Điều 357 Bộ luật Dân sự năm 2015, bên chậm trả tiền phải trả lãi đối với số tiền chậm trả…" aria-label="Đoạn văn cần kiểm tra"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin:10px 0"><button class="btn primary" id="cite-run">Kiểm tra trích dẫn</button><span class="hint" id="cite-msg" aria-live="polite"></span></div>
+    <div id="cite-result"></div><p class="hint">Kết quả chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</p></div>`;
+  $('#cite-run').addEventListener('click', async () => {
+    const t = ($('#cite-text') as HTMLTextAreaElement).value.trim();
+    if (!t) { $('#cite-msg').textContent = 'Hãy dán đoạn văn cần kiểm tra.'; return; }
+    $('#cite-msg').textContent = 'Đang đối chiếu…'; ($('#cite-run') as HTMLButtonElement).disabled = true;
+    try {
+      const rs = await api.checkCitations(t);
+      const n = (m: string) => rs.filter((r: any) => r.muc === m).length;
+      $('#cite-msg').textContent = rs.length ? `${rs.length} trích dẫn: ${n('khop')} khớp, ${n('khong_khop')} không khớp nội dung, ${n('khong_tim_thay')} không tìm thấy.` : 'Không thấy cụm trích dẫn nào (ví dụ "Điều 357 Bộ luật Dân sự").';
+      $('#cite-result').innerHTML = rs.length ? `<table class="grid" id="cite-table"><thead><tr><th>Trích dẫn</th><th>Kết quả</th><th>Hiệu lực</th><th>Giải thích</th></tr></thead><tbody>${rs.map((r: any, i: number) => `<tr data-muc="${esc(r.muc)}" data-i="${i}" class="${r.id && r.loai === 'dieu_luat' ? 'click' : ''}">
+        <td><b>${esc(r.trich_dan)}</b>${r.ten ? `<div class="hint">${esc(r.ten)}${r.so_hieu ? ' · ' + esc(r.so_hieu) : ''}</div>` : ''}<div class="hint">“${esc(r.doan_van.length > 180 ? r.doan_van.slice(0, 180) + '…' : r.doan_van)}”</div></td>
+        <td><span class="pill ${MUC_TD[r.muc][1]}">${MUC_TD[r.muc][0]}</span>${r.diem != null ? `<div class="hint">độ khớp ${Math.round(r.diem * 100)}%</div>` : ''}</td>
+        <td>${r.hieu_luc ? hlBadge(r.hieu_luc) : '—'}</td><td>${esc(r.ly_do)}${r.nguon_url ? `<div>${srcLink(r.nguon_url)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '';
+      $$('#cite-table tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
+        if ((e.target as HTMLElement).closest('a.src,button')) return;
+        const r = rs[Number(tr.dataset.i)]; const l = await api.getLaw(r.id);
+        openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+      }));
+    } catch (e: any) { $('#cite-msg').textContent = 'Lỗi: ' + (e?.message || e); }
+    finally { ($('#cite-run') as HTMLButtonElement).disabled = false; }
+  });
 }
 
 /* ---------- Trạng thái thu thập ---------- */
@@ -306,6 +433,7 @@ async function viewAbout() {
 /* ---------- Khởi động ---------- */
 async function init() {
   const s = await api.getSettings(); setTheme(s.giao_dien);
+  ($('#scope') as HTMLSelectElement).innerHTML = LINH_VUC.map((x) => `<option value="${x.id}">${esc(x.ten)}</option>`).join('');
   $$('[data-nav]').forEach((b) => b.addEventListener('click', () => { if (b.id === 'btn-new') { state.convId = null; loadHistory(); } nav(b.dataset.nav as View); }));
   $('#history').addEventListener('click', async (e) => {
     const t = e.target as HTMLElement;

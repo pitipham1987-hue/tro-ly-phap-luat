@@ -12,6 +12,17 @@
 
 Cài bản mới đè lên bản cũ giữ nguyên dữ liệu và cài đặt. Khi gỡ trong "Apps & features", ứng dụng hỏi có xóa dữ liệu đã thu thập hay không.
 
+## Có gì mới trong bản 1.3.0 (giai đoạn 1)
+
+Mọi tính năng chạy trên máy, không gửi dữ liệu của người dùng ra ngoài.
+
+1. **Hỏi tiếp theo ngữ cảnh:** câu hỏi ngắn hoặc có từ chỉ lại ("họ", "việc đó", "nếu…thì") được ghép chủ đề câu trước. App hiện dòng "Đang hiểu: …"; bấm "Hỏi riêng câu này" để bỏ ngữ cảnh.
+2. **Thẻ hiệu lực có văn bản thay thế:** huy hiệu xanh (còn hiệu lực), vàng (đã sửa đổi bởi …), đỏ (hết hiệu lực, thay bằng …), xám (chưa xác định), kèm ngày lấy dữ liệu và nút mở văn bản thay thế. Văn bản thay thế lấy từ chính câu chữ của văn bản mới (điều "Hiệu lực thi hành", tên "sửa đổi, bổ sung … số X"); nếu không có căn cứ chữ thì chỉ dùng luật cùng tên mới hơn và ghi rõ là suy theo tên. Khi mọi điều luật tìm được đều hết hiệu lực, câu trả lời nói rõ điều đó.
+3. **Kiểm tra trích dẫn:** màn "Kiểm tra trích dẫn" tách các cụm "Điều X Luật/Bộ luật Y", "Bản án số …", "Án lệ số …" trong đoạn văn dán vào, đối chiếu kho: Khớp, Không khớp nội dung, Không tìm thấy, kèm tình trạng hiệu lực. Câu trả lời của app cũng qua cổng kiểm tra (điều luật có trong kho, câu trích có nguyên văn trong bản án).
+4. **Xuất Word/PDF:** nút "Word", "PDF" dưới mỗi câu trả lời và trên đầu cuộc trò chuyện. Tệp có câu hỏi, 3 phần trả lời, bảng trích dẫn có link nguồn, ngày cập nhật dữ liệu, dòng "chỉ để tham khảo".
+5. **Phản hồi 👍/👎:** kèm lý do chọn nhanh, lưu trên máy (bảng `phan_hoi`). Trang Tổng quan có bảng chất lượng theo tuần (tỉ lệ "không tìm thấy", tỉ lệ 👎) và nút xuất các câu bị 👎 ra JSON để bổ sung kiểm thử B5b.
+6. **Mở rộng lĩnh vực, gợi ý hỏi lại:** bộ lọc thêm Lao động, Hôn nhân và gia đình, Đất đai, Hành chính. Khi không tìm thấy, app gợi ý tối đa 3 cách hỏi khác và điều luật gần nhất đánh dấu "gần đúng".
+
 ## Dữ liệu và nguồn
 
 Chỉ thu thập từ 4 nguồn chính thức: anle.toaan.gov.vn, congbobanan.toaan.gov.vn, vbpl.vn, vanban.chinhphu.vn.
@@ -27,7 +38,10 @@ API key của nhà cung cấp LLM lưu trong Windows Credential Manager (mục `
 src/ingest/        thu thập: http.ts (robots, giãn cách), adapters/<nguồn>.ts, runner.ts, ocr.ts (nhận dạng chữ PDF ảnh quét)
 src/main/          tiến trình chính: db.ts (SQLite qua sql.js), lịch cập nhật, IPC, khay hệ thống
 src/retrieval/     2 bộ truy xuất BM25: điều luật và vụ án
-src/agent/         ghép câu trả lời 3 phần; LLM (tùy chọn) chỉ viết đoạn tóm tắt và bị kiểm tra trích dẫn
+src/agent/         ghép câu trả lời 3 phần; context.ts (hỏi tiếp), citecheck.ts (kiểm tra trích dẫn); LLM (tùy chọn) chỉ viết đoạn tóm tắt và bị kiểm tra trích dẫn
+src/retrieval/validity.ts  thẻ hiệu lực, văn bản thay thế / sửa đổi
+src/shared/scope.ts        lĩnh vực (phạm vi) khi hỏi
+src/main/export.ts         xuất Word (.docx tự ghi) và PDF
 src/renderer/      giao diện
 tests/             unit, e2e (Playwright _electron), windows (cài/gỡ)
 ```

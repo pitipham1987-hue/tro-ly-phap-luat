@@ -1,5 +1,5 @@
 // Tiến trình chính Electron: cửa sổ, khay hệ thống, lịch cập nhật, IPC, cơ sở dữ liệu, agent.
-import { app, net, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron';
+import { app, dialog, net, BrowserWindow, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,11 @@ import { createOcr, findOcrLangDir } from '../ingest/ocr';
 import { Retrievers } from '../retrieval/retrievers';
 import { createEmbedder, ensureVectors, findEmbedDir, type Embedder } from '../retrieval/embed';
 import { DomainGate } from '../retrieval/domain';
-import type { PhamVi } from '../shared/types';
+import type { AgentAnswer, PhamVi } from '../shared/types';
+import { PHAM_VI_IDS } from '../shared/scope';
+import { contextualize } from '../agent/context';
+import { checkCitations, verifyAnswerCitations } from '../agent/citecheck';
+import { buildDocx, buildHtml, safeFileName, type ExportDoc } from './export';
 import { Db } from './db';
 import { Logger } from './logger';
 import * as Q from './queries';
@@ -191,8 +195,13 @@ function ipc() {
   h('dash:get', () => Q.dashboard(db));
   h('cases:list', (f) => Q.listCases(db, f || {}));
   h('cases:get', (id) => Q.caseDetail(db, Number(id)));
-  h('laws:list', (q) => Q.listLaws(db, q));
-  h('laws:get', (id) => Q.lawDetail(db, Number(id)));
+  h('laws:list', (q) => {
+    const r = Q.listLaws(db, q);
+    for (const d of r.dieu as any[]) d.hieu_luc = rt.validity.the(d.so_hieu_van_ban, d.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : d.tinh_trang_hieu_luc);
+    for (const v of r.vanBan as any[]) v.hieu_luc = rt.validity.the(v.so_hieu, v.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : v.tinh_trang_hieu_luc);
+    return r;
+  });
+  h('laws:get', (id) => { const l = Q.lawDetail(db, Number(id)) as any; if (l) l.hieu_luc = rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : l.tinh_trang_hieu_luc); return l; });
   h('runs:get', () => ({ ...Q.runs(db), running: !!ingesting }));
   h('ingest:run', () => { startIngest('nguoi_dung'); return true; });
   h('shell:open', (url) => openExternal(String(url)));
@@ -212,35 +221,113 @@ function ipc() {
     catch (e: any) { return { ok: false, error: 'Không lưu được vào Windows Credential Manager: ' + (e?.message || e) }; }
   });
   h('conv:list', (q?: string) => db.all(q ? 'SELECT * FROM hoi_thoai WHERE tieu_de LIKE ? ORDER BY cap_nhat_luc DESC' : 'SELECT * FROM hoi_thoai ORDER BY cap_nhat_luc DESC LIMIT 200', q ? [`%${q}%`] : []));
-  h('conv:get', (id) => ({ conv: db.get('SELECT * FROM hoi_thoai WHERE id=?', [Number(id)]), messages: db.all('SELECT * FROM tin_nhan WHERE hoi_thoai_id=? ORDER BY id', [Number(id)]).map((m) => ({ ...m, du_lieu: m.du_lieu ? JSON.parse(m.du_lieu) : null })) }));
+  h('conv:get', (id) => ({ conv: db.get('SELECT * FROM hoi_thoai WHERE id=?', [Number(id)]), messages: db.all('SELECT t.*, p.danh_gia, p.ly_do AS ly_do_phan_hoi FROM tin_nhan t LEFT JOIN phan_hoi p ON p.tin_nhan_id=t.id WHERE t.hoi_thoai_id=? ORDER BY t.id', [Number(id)]).map((m) => ({ ...m, du_lieu: m.du_lieu ? JSON.parse(m.du_lieu) : null })) }));
   h('conv:delete', (id) => { db.run('DELETE FROM tin_nhan WHERE hoi_thoai_id=?', [Number(id)]); db.run('DELETE FROM hoi_thoai WHERE id=?', [Number(id)]); return true; });
   h('suggestions:get', () => (suggestionsCache ||= buildSuggestions(db, rt)));
-  h('chat:ask', async (reqId: string, convId: number | null, question: string, scope: PhamVi) => {
+  h('chat:ask', async (reqId: string, convId: number | null, question: string, scope: PhamVi, opts?: { khongNguCanh?: boolean }) => {
     question = String(question || '').trim().slice(0, 2000);
     if (!question) return null;
-    const sc: PhamVi = ['tat_ca', 'dan_su', 'hinh_su'].includes(scope) ? scope : 'tat_ca';
+    const sc: PhamVi = PHAM_VI_IDS.includes(scope) ? scope : 'tat_ca';
     const now = new Date().toISOString();
     let cid = Number(convId) || 0;
+    // Hỏi tiếp theo ngữ cảnh: lấy câu dùng để tìm của các câu trả lời trước trong cuộc trò chuyện.
+    const history = cid ? db.all("SELECT du_lieu FROM tin_nhan WHERE hoi_thoai_id=? AND vai_tro='tro_ly' ORDER BY id DESC LIMIT 3", [cid]).reverse()
+      .map((m) => { try { return String(JSON.parse(m.du_lieu || '{}').cau_tim || ''); } catch { return ''; } }) : [];
+    const ctx = opts?.khongNguCanh ? { query: question, understood: '', topic: '' } : contextualize(question, history);
     if (!cid) { db.run('INSERT INTO hoi_thoai (tieu_de, pham_vi, tao_luc, cap_nhat_luc) VALUES (?,?,?,?)', [question.slice(0, 80), sc, now, now]); cid = db.lastId(); }
     db.run('INSERT INTO tin_nhan (hoi_thoai_id, vai_tro, noi_dung, tao_luc) VALUES (?,?,?,?)', [cid, 'nguoi_dung', question, now]);
     const s = settings();
     const cfg: LlmConfig = { provider: s.llm_provider, model: s.llm_model, baseUrl: s.llm_base_url };
     const llm = cfg.provider !== 'none' && (await online()) ? makeLlm(cfg, getApiKey(cfg.provider)) : null;
-    let answer: any = null;
+    let answer: AgentAnswer | null = null;
     let qv: Float32Array | null = null; let dom = null;
     try {
       const emb = await embedder();
-      if (emb && rt.hasVectors) { qv = (await emb.embed([question], 'query'))[0]; dom = (await domainGate())?.score(qv) ?? null; }
+      if (emb && rt.hasVectors) { qv = (await emb.embed([ctx.query], 'query'))[0]; dom = (await domainGate())?.score(qv) ?? null; }
     } catch (e: any) { log.warn('Tìm theo nghĩa lỗi, dùng từ khóa: ' + (e?.message || e)); qv = null; dom = null; }
-    for await (const ev of answerStream(rt, question, sc, llm, qv, dom)) {
+    for await (const ev of answerStream(rt, ctx.query, sc, llm, qv, dom)) {
       if (ev.delta) { send('chat:delta', { reqId, delta: ev.delta }); await new Promise((r) => setTimeout(r, 8)); }
       if (ev.done) answer = ev.done;
     }
-    db.run('INSERT INTO tin_nhan (hoi_thoai_id, vai_tro, noi_dung, du_lieu, tao_luc) VALUES (?,?,?,?,?)', [cid, 'tro_ly', answer.markdown, JSON.stringify(answer), new Date().toISOString()]);
+    const a = answer!;
+    a.cau_tim = ctx.query; a.pham_vi = sc;
+    if (ctx.understood) a.dang_hieu = ctx.understood;
+    a.ngay_du_lieu = db.meta('cap_nhat_lan_cuoi') || db.meta('seed_tao_luc') || '';
+    // Cổng trích dẫn: điều luật phải có trong kho, câu trích kinh nghiệm phải có nguyên văn trong vụ án.
+    if (a.found) a.kiem_tra = verifyAnswerCitations(db, a);
+    db.run('INSERT INTO tin_nhan (hoi_thoai_id, vai_tro, noi_dung, du_lieu, tao_luc) VALUES (?,?,?,?,?)', [cid, 'tro_ly', a.markdown, JSON.stringify(a), new Date().toISOString()]);
+    const tinNhanId = db.lastId();
     db.run('UPDATE hoi_thoai SET cap_nhat_luc=?, pham_vi=? WHERE id=?', [new Date().toISOString(), sc, cid]);
-    send('chat:done', { reqId, convId: cid, answer });
-    return { convId: cid };
+    send('chat:done', { reqId, convId: cid, answer: a, tinNhanId });
+    return { convId: cid, tinNhanId };
   });
+
+  /* Phản hồi 👍/👎 và bộ đo chất lượng */
+  h('feedback:set', (tinNhanId: number, danhGia: number, lyDo: string[]) => Q.setFeedback(db, Number(tinNhanId), Number(danhGia), Array.isArray(lyDo) ? lyDo.map(String) : []));
+  h('feedback:get', (convId: number) => db.all('SELECT tin_nhan_id, danh_gia, ly_do FROM phan_hoi WHERE hoi_thoai_id=?', [Number(convId)]));
+  h('quality:get', () => Q.quality(db));
+  h('feedback:exportTests', async () => {
+    const rows = Q.dislikedForTests(db);
+    const body = JSON.stringify({ mo_ta: 'Các câu trả lời bị đánh giá 👎 trong Trợ lý Pháp luật, dùng để bổ sung bộ kiểm thử B5b.', xuat_luc: new Date().toISOString(), phien_ban: app.getVersion(), so_cau: rows.length, cau_hoi: rows }, null, 2);
+    return saveFile(`cau-bi-danh-gia-khong-dat-${new Date().toISOString().slice(0, 10)}.json`, Buffer.from(body, 'utf8'), [{ name: 'JSON', extensions: ['json'] }]);
+  });
+
+  /* Kiểm tra trích dẫn trong đoạn văn người dùng dán vào */
+  h('cite:check', async (text: string) => {
+    const t = String(text || '').slice(0, 20000);
+    const emb = await embedder().catch(() => null);
+    return checkCitations(t, { db, rt, embed: emb ? (xs) => emb.embed(xs, 'query') : null });
+  });
+
+  /* Xuất Word/PDF: một câu trả lời hoặc cả hội thoại */
+  h('export:answer', async (tinNhanId: number, format: 'docx' | 'pdf') => {
+    const m = db.get("SELECT id, hoi_thoai_id, du_lieu FROM tin_nhan WHERE id=? AND vai_tro='tro_ly'", [Number(tinNhanId)]);
+    if (!m) return { ok: false, error: 'Không tìm thấy câu trả lời.' };
+    const q = db.get("SELECT noi_dung FROM tin_nhan WHERE hoi_thoai_id=? AND vai_tro='nguoi_dung' AND id<? ORDER BY id DESC LIMIT 1", [m.hoi_thoai_id, m.id])?.noi_dung || '';
+    return exportDoc({ tieu_de: 'Trợ lý Pháp luật & Xét xử — Câu trả lời', items: [{ cau_hoi: q, tra_loi: parse(m.du_lieu) }] }, q, format);
+  });
+  h('export:conv', async (convId: number, format: 'docx' | 'pdf') => {
+    const conv = db.get('SELECT * FROM hoi_thoai WHERE id=?', [Number(convId)]);
+    if (!conv) return { ok: false, error: 'Không tìm thấy cuộc trò chuyện.' };
+    const items: { cau_hoi: string; tra_loi: AgentAnswer | null }[] = [];
+    for (const m of db.all('SELECT vai_tro, noi_dung, du_lieu FROM tin_nhan WHERE hoi_thoai_id=? ORDER BY id', [conv.id])) {
+      if (m.vai_tro === 'nguoi_dung') items.push({ cau_hoi: m.noi_dung, tra_loi: null });
+      else if (items.length) items[items.length - 1].tra_loi = parse(m.du_lieu);
+    }
+    return exportDoc({ tieu_de: `Trợ lý Pháp luật & Xét xử — ${conv.tieu_de}`, items }, conv.tieu_de, format);
+  });
+}
+
+function parse(s: string | null): AgentAnswer | null { try { return s ? JSON.parse(s) : null; } catch { return null; } }
+
+/** Lưu tệp: hộp thoại "Lưu thành" của Windows (kiểm thử dùng TLPL_EXPORT_DIR để không mở hộp thoại). */
+async function saveFile(name: string, data: Buffer, filters: Electron.FileFilter[]): Promise<{ ok: boolean; file?: string; canceled?: boolean; error?: string }> {
+  try {
+    let file: string | undefined;
+    if (process.env.TLPL_EXPORT_DIR) { fs.mkdirSync(process.env.TLPL_EXPORT_DIR, { recursive: true }); file = path.join(process.env.TLPL_EXPORT_DIR, name); }
+    else {
+      const r = await dialog.showSaveDialog(win!, { title: 'Lưu tệp', defaultPath: path.join(app.getPath('documents'), name), filters });
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+      file = r.filePath;
+    }
+    fs.writeFileSync(file, data);
+    log.info(`Đã xuất tệp ${path.basename(file)}`);
+    return { ok: true, file };
+  } catch (e: any) { return { ok: false, error: 'Không lưu được tệp: ' + (e?.message || e) }; }
+}
+
+async function exportDoc(base: Pick<ExportDoc, 'tieu_de' | 'items'>, nameHint: string, format: 'docx' | 'pdf') {
+  const doc: ExportDoc = { ...base, ngay_du_lieu: db.meta('cap_nhat_lan_cuoi') || db.meta('seed_tao_luc') || '', ngay_xuat: new Date().toISOString(), phien_ban: app.getVersion() };
+  const name = `${safeFileName(nameHint)}.${format === 'pdf' ? 'pdf' : 'docx'}`;
+  if (format !== 'pdf') return saveFile(name, buildDocx(doc), [{ name: 'Word', extensions: ['docx'] }]);
+  // PDF: dựng HTML trong cửa sổ ẩn (tắt JavaScript), in bằng Chromium của Electron. Không cần mạng.
+  const pw = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true, contextIsolation: true } });
+  try {
+    await pw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildHtml(doc)));
+    const pdf = await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { top: 0.6, bottom: 0.6, left: 0.7, right: 0.6 } as any });
+    return saveFile(name, Buffer.from(pdf), [{ name: 'PDF', extensions: ['pdf'] }]);
+  } catch (e: any) { return { ok: false, error: 'Không tạo được PDF: ' + (e?.message || e) }; }
+  finally { pw.destroy(); }
 }
 
 /* ---------- Khởi động ---------- */
