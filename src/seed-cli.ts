@@ -180,7 +180,23 @@ async function diagSearch() {
   db.close();
 }
 
+
+/** Chẩn đoán số liệu kho (chỉ đọc): tình trạng hiệu lực, văn bản có điều "hiệu lực thi hành", loại án. */
+async function diagStats() {
+  const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
+  const show = (t: string, rows: any[]) => { console.log('== ' + t); for (const r of rows) console.log('  ' + JSON.stringify(r)); };
+  show('tinh_trang_hieu_luc', db.all("SELECT nguon, tinh_trang_hieu_luc, COUNT(*) n FROM van_ban GROUP BY nguon, tinh_trang_hieu_luc ORDER BY n DESC"));
+  show('van_ban', db.all("SELECT so_hieu, substr(ten,1,90) ten, ngay_ban_hanh, tinh_trang_hieu_luc, nguon, (SELECT COUNT(*) FROM dieu_luat d WHERE d.so_hieu_van_ban=van_ban.so_hieu) dieu FROM van_ban ORDER BY ngay_ban_hanh"));
+  show('dieu_hieu_luc', db.all("SELECT so_hieu_van_ban, dieu, tieu_de, substr(replace(noi_dung, char(10), ' '),1,700) nd FROM dieu_luat WHERE tieu_de LIKE '%hiệu lực%' OR tieu_de LIKE '%thi hành%' OR tieu_de LIKE '%chuyển tiếp%' LIMIT 60"));
+  show('het_hieu_luc_mentions', db.all("SELECT so_hieu_van_ban, dieu, tieu_de FROM dieu_luat WHERE noi_dung LIKE '%hết hiệu lực%' LIMIT 60"));
+  show('loai_an', db.all("SELECT loai_an, nhom, COUNT(*) n FROM vu_an GROUP BY loai_an, nhom ORDER BY n DESC"));
+  show('anh_xa_luat', db.all("SELECT ten_trich_dan, so_hieu_van_ban FROM anh_xa_luat LIMIT 80"));
+  show('vbpl_sample_doc', db.all("SELECT so_hieu, nguon_url FROM van_ban WHERE nguon='vbpl' LIMIT 5"));
+  db.close();
+}
+
 async function main() {
+  if (args.includes('--diag-stats')) return diagStats();
   if (args.includes('--diag-search')) return diagSearch();
   if (args.includes('--diag')) return diag();
   if (args.includes('--check-links')) return checkLinks();
