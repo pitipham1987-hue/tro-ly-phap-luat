@@ -24,7 +24,7 @@ test('hỏi tiếp: ghép chủ đề câu trước vào câu hỏi có từ ch�
   assert.match(c.understood, /^Nếu họ không chịu khôi phục thì khởi kiện ở đâu — về: .*thoát nước chung/);
   // Câu ngắn ("mất bao lâu?") cũng là câu hỏi tiếp; giữ nguyên chữ "không" mang nghĩa.
   const c2 = contextualize('mất bao lâu?', ['chia di sản thừa kế khi không có di chúc']);
-  assert.equal(c2.topic, 'chia di sản thừa kế khi không có di chúc');
+  assert.equal(c2.topic, 'chia di sản thừa kế không có di chúc');
 });
 
 test('hỏi tiếp: câu hỏi độc lập, câu đầu tiên, câu đã chứa chủ đề thì không ghép', () => {
