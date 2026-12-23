@@ -138,7 +138,8 @@ function notFound(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32A
     const lex = rt.nearLaws(question, 2, scope).filter((h: any) => h.coverageW >= 0.25).map((h: any) => h.item as LawRow);
     for (const l of [...sem, ...lex]) if (!near.some((x) => x.id === l.id) && near.length < 2) near.push(l);
   }
-  const goi_y = ngoaiLinhVuc ? [] : rephraseSuggestions(question, near.map((l) => String(l.tieu_de || '')).filter(Boolean));
+  // Gợi ý theo bảng cụm từ pháp lý vẫn hiện khi bộ phân loại lĩnh vực phân vân (ví dụ "lãi suất ngân hàng").
+  const goi_y = rephraseSuggestions(question, ngoaiLinhVuc ? [] : near.map((l) => String(l.tieu_de || '')).filter(Boolean));
   const luat = near.map((l) => ({ ...lawCard(l, rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc)), gan_dung: true }));
   const md = [NOT_FOUND];
   if (scope !== 'tat_ca') md.push(`(Phạm vi đang chọn: ${tenPhamVi(scope)}.)`);

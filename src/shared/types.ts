@@ -85,6 +85,8 @@ export interface TheHieuLuc {
   nhan: string;
   thay_the: VanBanLienKet[];
   sua_doi_boi: VanBanLienKet[];
+  /** Văn bản mới hơn có liên quan nhưng chưa rõ đã có hiệu lực (luật cùng tên ban hành sau, luật sửa đổi mới ban hành): chỉ để tự kiểm tra. */
+  moi_lien_quan?: VanBanLienKet[];
   /** Ngày lấy dữ liệu tình trạng hiệu lực (yyyy-mm-dd), rỗng nếu không rõ. */
   ngay_du_lieu: string;
 }

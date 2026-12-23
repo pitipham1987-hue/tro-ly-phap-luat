@@ -234,3 +234,45 @@ test('không tìm thấy: gợi ý 3 cách hỏi khác và điều luật gần 
   assert.deepEqual(out.goi_y_hoi_lai, []);
   assert.equal(out.luat.length, 0);
 });
+
+test('thẻ hiệu lực theo câu chữ thật: danh sách văn bản hết hiệu lực theo khoản, "cụm từ tại Nghị định" chỉ là một phần, luật sửa đổi chỉ ghi tên', () => {
+  const vb = [
+    { so_hieu: '45/2013/QH13', ten: 'Luật đất đai', ngay_ban_hanh: '2013-11-29', tinh_trang_hieu_luc: '' },
+    { so_hieu: '31/2024/QH15', ten: 'Luật Đất đai số 31/2024/QH15', ngay_ban_hanh: '2024-01-18', tinh_trang_hieu_luc: 'Hết hiệu lực một phần' },
+    { so_hieu: '47/2026/QH16', ten: 'Luật Đất đai', ngay_ban_hanh: '2026-11-21', tinh_trang_hieu_luc: '' },
+    { so_hieu: '43/2014/NĐ-CP', ten: 'Nghị định 43/2014/NĐ-CP', ngay_ban_hanh: '2014-05-15', tinh_trang_hieu_luc: '' },
+    { so_hieu: '01/2017/NĐ-CP', ten: 'Nghị định 01/2017/NĐ-CP', ngay_ban_hanh: '2017-01-06', tinh_trang_hieu_luc: '' },
+    { so_hieu: '71/2024/NĐ-CP', ten: 'Nghị định 71/2024/NĐ-CP', ngay_ban_hanh: '2024-06-27', tinh_trang_hieu_luc: 'Còn hiệu lực' },
+    { so_hieu: '101/2024/NĐ-CP', ten: 'Nghị định số 101/2024/NĐ-CP', ngay_ban_hanh: '2024-07-29', ngay_hieu_luc: '2024-08-01', tinh_trang_hieu_luc: 'Còn hiệu lực' },
+    { so_hieu: '226/2025/NĐ-CP', ten: 'Nghị định số 226/2025/NĐ-CP Sửa đổi, bổ sung một số điều', ngay_ban_hanh: '2025-08-15', tinh_trang_hieu_luc: 'Còn hiệu lực' },
+    { so_hieu: '45/2019/QH14', ten: 'Bộ Luật lao động số 45/2019/QH14', ngay_ban_hanh: '2019-11-20', tinh_trang_hieu_luc: 'Hết hiệu lực một phần' },
+    { so_hieu: '52/2026/QH16', ten: 'Luật sửa đổi, bổ sung một số điều của Bộ luật Lao động, Luật Lưu trữ', ngay_ban_hanh: '2026-11-21', tinh_trang_hieu_luc: '' },
+  ];
+  const dieu = [
+    { so_hieu_van_ban: '31/2024/QH15', dieu: 'Điều 252', tieu_de: 'Hiệu lực thi hành', noi_dung: '1. Luật này có hiệu lực thi hành từ ngày 01 tháng 01 năm 2025, trừ trường hợp quy định tại khoản 2 và khoản 3 Điều này. 2. Điều 190 và Điều 248 của Luật này có hiệu lực thi hành từ ngày 01 tháng 4 năm 2024. 4. Luật Đất đai số 45/2013/QH13 đã được sửa đổi, bổ sung một số điều theo Luật số 35/2018/QH14 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành.' },
+    { so_hieu_van_ban: '101/2024/NĐ-CP', dieu: 'Điều 67', tieu_de: 'Hiệu lực thi hành', noi_dung: '1. Nghị định này có hiệu lực thi hành từ ngày 01 tháng 8 năm 2024. 2. Các nghị định sau đây hết hiệu lực kể từ ngày Nghị định này có hiệu lực thi hành: a) Nghị định số 43/2014/NĐ-CP ngày 15 tháng 5 năm 2014; b) Điều 2 Nghị định số 01/2017/NĐ-CP ngày 06 tháng 01 năm 2017. 3. Bộ trưởng chịu trách nhiệm.' },
+    { so_hieu_van_ban: '226/2025/NĐ-CP', dieu: 'Điều 7', tieu_de: 'Thay thế, bổ sung, bãi bỏ một số cụm từ tại các điều, khoản của các nghị định', noi_dung: '1. Thay thế, bãi bỏ các điểm, khoản, cụm từ, mẫu tại Nghị định số 71/2024/NĐ-CP như sau.' },
+  ];
+  const v = new ValidityIndex(vb, dieu, '2026-12-23');
+  assert.equal(v.the('45/2013/QH13').nhan, 'Hết hiệu lực, thay bằng 31/2024/QH15');
+  assert.equal(v.the('43/2014/NĐ-CP').muc, 'het'); // mục a) trong danh sách của khoản 2
+  assert.equal(v.the('01/2017/NĐ-CP').muc, 'sua_doi'); // chỉ Điều 2 hết hiệu lực
+  assert.equal(v.the('71/2024/NĐ-CP').muc, 'sua_doi'); // chỉ cụm từ, khoản: không đỏ
+  // Luật Đất đai 2024 hết hiệu lực một phần: vàng; Luật Đất đai 2026 cùng tên chưa rõ hiệu lực chỉ được nêu để tự kiểm tra.
+  const ld = v.the('31/2024/QH15');
+  assert.equal(ld.muc, 'sua_doi');
+  assert.deepEqual(ld.moi_lien_quan?.map((x) => x.so_hieu), ['47/2026/QH16']);
+  // Luật sửa đổi chỉ ghi tên, chưa rõ hiệu lực: không ghi "đã sửa đổi bởi", chỉ nêu là văn bản mới hơn.
+  const bl = v.the('45/2019/QH14');
+  assert.equal(bl.nhan, 'Hết hiệu lực một phần');
+  assert.deepEqual(bl.moi_lien_quan?.map((x) => x.so_hieu), ['52/2026/QH16']);
+});
+
+test('không tìm thấy với câu bộ phân loại phân vân: vẫn gợi ý cách hỏi theo cụm từ pháp lý, không hiện điều luật gần đúng', async () => {
+  const { db } = await buildFixtureDb(null, WASM);
+  const rt = new Retrievers(db);
+  const a = buildAnswer(rt, 'Lãi suất vay ngân hàng tối đa là bao nhiêu', 'tat_ca', null, { legal: 0.846, other: 0.874, isLegal: false });
+  assert.equal(a.found, false);
+  assert.ok((a.goi_y_hoi_lai || []).includes('lãi suất trong hợp đồng vay tài sản'));
+  assert.equal(a.luat.length, 0);
+});

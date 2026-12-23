@@ -37,26 +37,40 @@ export function lienKetTuNoiDung(dieu: DieuRow[], vanBan: VanBanRow[]): LienKet[
   const seen = new Set<string>();
   const push = (l: LienKet) => { const k = `${key(l.cu)}|${key(l.moi)}|${l.loai}`; if (key(l.cu) === key(l.moi) || seen.has(k)) return; seen.add(k); out.push(l); };
   for (const d of dieu) {
-    const nd = String(d.noi_dung || '');
-    const hieuLuc = /hiệu lực|thi hành|chuyển tiếp|bãi bỏ/i.test(d.tieu_de || '');
-    if (!hieuLuc && !/hết hiệu lực/.test(nd)) continue;
-    for (const cau of nd.replace(/\s+/g, ' ').split(/(?<=[.;])\s+/)) {
-      if (!/hết hiệu lực|bãi bỏ|thay thế/.test(cau)) continue;
-      for (const m of cau.matchAll(SO_HIEU)) {
-        const truoc = cau.slice(Math.max(0, m.index! - 70), m.index!);
-        // "Điều 5 của Luật số X hết hiệu lực" hoặc "bãi bỏ khoản 2 ..." chỉ là thay đổi một phần.
-        const motPhan = /(Điều|điều|khoản|điểm|Chương|chương)\s+\d+[a-zđ]?[^.;]{0,50}$/u.test(truoc) || /một phần/.test(cau);
-        push({ cu: m[0], moi: d.so_hieu_van_ban, loai: motPhan ? 'sua_doi' : 'thay_the', can_cu: `${d.dieu}${d.tieu_de ? '. ' + d.tieu_de : ''} của văn bản số ${d.so_hieu_van_ban}` });
+    const nd = String(d.noi_dung || '').replace(/\s+/g, ' ');
+    const cuaDieu = `${d.dieu}${d.tieu_de ? '. ' + d.tieu_de : ''} của văn bản số ${d.so_hieu_van_ban}`;
+    // Điều "Sửa đổi, bổ sung khoản 4 Điều 106 của Luật ... số X": X được sửa đổi một phần.
+    if (/^(sửa đổi|bổ sung|bãi bỏ|thay thế)/i.test((d.tieu_de || '').trim())) for (const m of String(d.tieu_de).matchAll(SO_HIEU)) push({ cu: m[0], moi: d.so_hieu_van_ban, loai: 'sua_doi', can_cu: cuaDieu });
+    const hieuLuc = /hiệu lực thi hành|điều khoản thi hành|thi hành$|chuyển tiếp|bãi bỏ/i.test(d.tieu_de || '');
+    if (!hieuLuc) continue;
+    // Tách theo khoản ("1. ...", "2. ..."): danh sách "các nghị định sau đây hết hiệu lực: a) ...; b) ..." nằm trọn trong một khoản.
+    for (const khoan of nd.split(/\s(?=\d{1,2}\.\s)/)) {
+      if (!/hết hiệu lực|bãi bỏ/.test(khoan)) continue;
+      for (const m of khoan.matchAll(SO_HIEU)) {
+        const truoc = khoan.slice(Math.max(0, m.index! - 90), m.index!);
+        // "Điều 5 của Luật số X hết hiệu lực", "bãi bỏ khoản 2...", "các cụm từ tại Nghị định số X": chỉ thay đổi một phần.
+        const motPhan = /(Điều|điều)\s+\d+[a-zđ]?|khoản|điểm|cụm từ|mẫu|chương|Chương|phụ lục|Phụ lục|một số/u.test(truoc.split(/[;:]/).pop() || '') || /một phần/.test(khoan);
+        push({ cu: m[0], moi: d.so_hieu_van_ban, loai: motPhan ? 'sua_doi' : 'thay_the', can_cu: cuaDieu });
       }
     }
   }
   // Văn bản sửa đổi, bổ sung: số hiệu văn bản bị sửa nằm ngay trong tên hoặc trong Điều 1.
   const dieu1 = new Map<string, string>();
   for (const d of dieu) if (/^Điều 1$/.test(d.dieu)) dieu1.set(key(d.so_hieu_van_ban), String(d.noi_dung || '').slice(0, 600));
+  const luatTheoTen = new Map<string, VanBanRow[]>();
+  for (const v of vanBan) if (/^(bộ luật|luật|pháp lệnh)\s/i.test((v.ten || '').trim()) && !/sửa đổi|bổ sung/i.test(v.ten)) { const g = tenGoc(v.ten); luatTheoTen.set(g, [...(luatTheoTen.get(g) || []), v]); }
   for (const v of vanBan) {
     if (!/sửa đổi|bổ sung/i.test(v.ten || '')) continue;
     const src = `${v.ten} ${dieu1.get(key(v.so_hieu)) || ''}`;
-    for (const m of src.matchAll(SO_HIEU)) push({ cu: m[0], moi: v.so_hieu, loai: 'sua_doi', can_cu: `Tên hoặc Điều 1 của văn bản số ${v.so_hieu}` });
+    let co = false;
+    for (const m of src.matchAll(SO_HIEU)) { co = true; push({ cu: m[0], moi: v.so_hieu, loai: 'sua_doi', can_cu: `Tên hoặc Điều 1 của văn bản số ${v.so_hieu}` }); }
+    if (co) continue;
+    // Tên không ghi số hiệu: so tên các luật được sửa với luật trong kho; chọn bản mới nhất ban hành trước văn bản sửa đổi.
+    const sau = (v.ten || '').split(/\bcủa\s+(?:các\s+)?/u).slice(1).join(' của ');
+    for (const ten of sau.split(/,\s*|\s+và\s+/u).map((x) => x.trim()).filter((x) => /^(bộ luật|luật|pháp lệnh)\s/i.test(x))) {
+      const cands = (luatTheoTen.get(tenGoc(ten)) || []).filter((x) => (x.ngay_ban_hanh || '') < (v.ngay_ban_hanh || '9999')).sort((a, b) => (b.ngay_ban_hanh || '').localeCompare(a.ngay_ban_hanh || ''));
+      if (cands[0]) push({ cu: cands[0].so_hieu, moi: v.so_hieu, loai: 'sua_doi', can_cu: `Tên văn bản số ${v.so_hieu} (đối chiếu theo tên luật được sửa)` });
+    }
   }
   return out;
 }
@@ -79,6 +93,7 @@ export class ValidityIndex {
   private vb = new Map<string, VanBanRow>();
   private thayThe = new Map<string, VanBanLienKet[]>();
   private suaDoi = new Map<string, VanBanLienKet[]>();
+  private moiCungTen = new Map<string, VanBanLienKet[]>();
   readonly lienKet: LienKet[];
 
   constructor(vanBan: VanBanRow[], dieu: DieuRow[], private today = new Date().toISOString().slice(0, 10)) {
@@ -91,6 +106,13 @@ export class ValidityIndex {
     const text = lienKetTuNoiDung(dieu, all);
     const coChu = new Set(text.filter((l) => l.loai === 'thay_the').map((l) => key(l.cu)));
     this.lienKet = [...text, ...lienKetCungTen(all).filter((l) => !coChu.has(key(l.cu)))];
+    // Luật/bộ luật cùng tên, ban hành sau, chưa rõ hiệu lực: chỉ báo để người dùng tự kiểm tra, không đổi màu thẻ.
+    const luat = all.filter((v) => /^(bộ luật|luật|pháp lệnh)\s/i.test((v.ten || '').trim()) && !/sửa đổi|bổ sung/i.test(v.ten));
+    for (const cu of luat) {
+      const g = tenGoc(cu.ten);
+      const moi = luat.filter((v) => v !== cu && tenGoc(v.ten) === g && (v.ngay_ban_hanh || '') > (cu.ngay_ban_hanh || ''));
+      if (moi.length) this.moiCungTen.set(key(cu.so_hieu), moi.map((v) => ({ so_hieu: v.so_hieu, ten: v.ten, can_cu: 'Văn bản cùng tên, ban hành sau' })));
+    }
     for (const l of this.lienKet) {
       const m = l.loai === 'thay_the' ? this.thayThe : this.suaDoi;
       const arr = m.get(key(l.cu)) || [];
@@ -114,11 +136,14 @@ export class ValidityIndex {
     const tt = (tinhTrang ?? v?.tinh_trang_hieu_luc ?? '').trim();
     let muc = mucTuChu(tt);
     const thay = (this.thayThe.get(key(soHieu)) || []);
-    const sua = (this.suaDoi.get(key(soHieu)) || []).filter((x) => this.daCoHieuLuc(x.so_hieu) !== false);
+    const suaAll = this.suaDoi.get(key(soHieu)) || [];
+    // Văn bản sửa đổi theo câu chữ: tính khi chưa biết là chưa có hiệu lực; đối chiếu theo tên: chỉ tính khi đã có hiệu lực.
+    const sua = suaAll.filter((x) => (/theo tên/.test(x.can_cu) ? this.daCoHieuLuc(x.so_hieu) === true : this.daCoHieuLuc(x.so_hieu) !== false));
     const thayHieuLuc = thay.filter((x) => this.daCoHieuLuc(x.so_hieu) === true);
     // Nguồn không ghi tình trạng, nhưng văn bản thay thế (đã có hiệu lực) ghi rõ văn bản này hết hiệu lực.
     if (muc === 'chua_ro' && thayHieuLuc.some((x) => !/cùng tên/.test(x.can_cu))) muc = 'het';
-    if (muc === 'con' && sua.length) muc = 'sua_doi';
+    if ((muc === 'con' || muc === 'chua_ro') && sua.some((x) => this.daCoHieuLuc(x.so_hieu) === true)) muc = 'sua_doi';
+    else if (muc === 'con' && sua.length) muc = 'sua_doi';
     const so = (xs: VanBanLienKet[]) => xs.map((x) => x.so_hieu).join(', ');
     let nhan: string;
     if (muc === 'het') nhan = thay.length ? `Hết hiệu lực, thay bằng ${so(thay)}` : (tt || 'Hết hiệu lực');
@@ -126,7 +151,11 @@ export class ValidityIndex {
     else if (muc === 'con') nhan = 'Còn hiệu lực';
     else if (muc === 'chua_co') nhan = tt || 'Chưa có hiệu lực';
     else nhan = thay.length ? `Chưa xác định (có văn bản thay thế ${so(thay)})` : 'Chưa xác định';
-    return { muc, nhan, thay_the: muc === 'con' ? [] : thay, sua_doi_boi: sua, ngay_du_lieu: String(v?.ngay_cap_nhat || v?.ngay_thu_thap || '').slice(0, 10) };
+    const daNeu = new Set([...thay, ...sua].map((x) => key(x.so_hieu)));
+    const lienQuan = [...suaAll.filter((x) => !sua.includes(x)), ...(this.moiCungTen.get(key(soHieu)) || [])]
+      .filter((x) => !daNeu.has(key(x.so_hieu)) && mucTuChu(this.vb.get(key(x.so_hieu))?.tinh_trang_hieu_luc || '') !== 'het')
+      .filter((x, i, a) => a.findIndex((y) => key(y.so_hieu) === key(x.so_hieu)) === i);
+    return { muc, nhan, thay_the: muc === 'con' ? [] : thay, sua_doi_boi: sua, ...(lienQuan.length ? { moi_lien_quan: lienQuan } : {}), ngay_du_lieu: String(v?.ngay_cap_nhat || v?.ngay_thu_thap || '').slice(0, 10) };
   }
 
   /** Văn bản có trong kho không (để giao diện mở được văn bản thay thế). */

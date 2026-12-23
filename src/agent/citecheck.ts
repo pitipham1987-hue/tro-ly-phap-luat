@@ -77,7 +77,9 @@ export function claimOf(cau: string, cite: string): string {
   return (' ' + cau.replace(cite, ' ') + ' ').replace(/(^|\s)(theo|căn cứ|quy định tại|tại|của|vào|như)(?=\s|$)/giu, '$1 ').replace(/\s+/g, ' ').trim();
 }
 
-export const NGUONG = { SEM_KHOP: 0.83, LEX_KHOP: 0.5, IT_NOI_DUNG: 3 };
+// Độ tương đồng e5 giữa hai đoạn văn pháp luật bất kỳ thường đã 0,85–0,90, nên không dùng ngưỡng tuyệt đối:
+// điều được trích phải nằm trong nhóm SEM_TOP điều gần nhất với câu văn (trên toàn kho) và cách điều gần nhất không quá SEM_GAP.
+export const NGUONG = { SEM_TOP: 10, SEM_GAP: 0.03, LEX_KHOP: 0.5, IT_NOI_DUNG: 3 };
 
 export interface CheckDeps { db: Db; rt: Retrievers; embed?: ((texts: string[]) => Promise<Float32Array[]>) | null }
 
@@ -124,8 +126,14 @@ export async function checkCitations(text: string, deps: CheckDeps): Promise<Ket
     const lex = (rt.laws.search(p.claim, (x) => x.id === p.lawId, 1) as any[])[0]?.coverageW ?? 0;
     const lv = rt.lawVec.get(p.lawId);
     const sem = vecs && lv ? dotp(vecs[i], lv) : null;
-    const ok = lex >= NGUONG.LEX_KHOP || (sem !== null && sem >= NGUONG.SEM_KHOP);
-    p.r.diem = Math.round(Math.max(lex, sem ?? 0) * 100) / 100;
+    let semOk = false;
+    if (sem !== null) {
+      let hon = 0; let best = sem;
+      for (const [id, v] of rt.lawVec) { if (id === p.lawId) continue; const x = dotp(vecs![i], v); if (x > sem) hon++; if (x > best) best = x; }
+      semOk = hon < NGUONG.SEM_TOP && best - sem <= NGUONG.SEM_GAP;
+    }
+    const ok = lex >= NGUONG.LEX_KHOP || semOk;
+    p.r.diem = Math.round(lex * 100) / 100;
     p.r.muc = ok ? 'khop' : 'khong_khop';
     p.r.ly_do = ok ? 'Nội dung điều luật có ý mà đoạn văn nêu.' : 'Điều luật có trong kho nhưng nội dung không chứa ý mà đoạn văn nêu; có thể trích dẫn nhầm điều.';
   });

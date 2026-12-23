@@ -24,7 +24,8 @@ function hlBadge(hl: any, fallback?: string): string {
 }
 function hlLinks(hl: any): string {
   if (!hl) return '';
-  const rows = [...(hl.thay_the || []).map((x: any) => ['Văn bản thay thế', x]), ...(hl.sua_doi_boi || []).map((x: any) => ['Văn bản sửa đổi', x])];
+  const rows = [...(hl.thay_the || []).map((x: any) => ['Văn bản thay thế', x]), ...(hl.sua_doi_boi || []).map((x: any) => ['Văn bản sửa đổi', x]),
+    ...(hl.moi_lien_quan || []).map((x: any) => ['Văn bản mới hơn, chưa rõ hiệu lực', x])];
   if (!rows.length && !hl.ngay_du_lieu) return '';
   return `<div class="hl-links">${rows.map(([k, x]: any) => `<div><b>${k}:</b> ${esc(x.ten || 'Văn bản')} số ${esc(x.so_hieu)} <button class="btn mini" data-open-vb="${esc(x.so_hieu)}">Mở ${esc(x.so_hieu)}</button><div class="hint">Căn cứ: ${esc(x.can_cu)}</div></div>`).join('')}
     ${hl.ngay_du_lieu ? `<div class="hint">Dữ liệu hiệu lực lấy ngày ${esc(hl.ngay_du_lieu)}.</div>` : ''}</div>`;
@@ -35,7 +36,7 @@ document.addEventListener('click', (e) => {
   const a = (e.target as HTMLElement).closest('a.src') as HTMLElement | null;
   if (a) { e.preventDefault(); api.openExternal(a.dataset.href); return; }
   const vb = (e.target as HTMLElement).closest('[data-open-vb]') as HTMLElement | null;
-  if (vb) { e.preventDefault(); e.stopPropagation(); lawSearch = vb.dataset.openVb || ''; lawTab = 'dieu'; nav('laws'); }
+  if (vb) { e.preventDefault(); e.stopPropagation(); lawSearch = vb.dataset.openVb || ''; lawTab = 'dieu'; lawAutoTab = true; nav('laws'); }
 });
 
 /* ---------- Khung chung ---------- */
@@ -323,6 +324,7 @@ function ocrNote(...p: string[]): string {
 let lawTab: 'dieu' | 'vanBan' = 'dieu';
 /** Từ khóa đặt sẵn khi mở Kho điều luật từ nút "Mở văn bản thay thế". */
 let lawSearch = '';
+let lawAutoTab = false;
 async function viewLaws() {
   $('#view').innerHTML = `<div class="page"><div class="tabs"><button data-t="dieu">Điều luật</button><button data-t="vanBan">Văn bản</button></div>
     <div class="filters"><input type="search" id="lq" placeholder="Tìm điều luật, văn bản, số hiệu…" aria-label="Tìm kiếm điều luật"></div><div class="hint" id="lcount"></div><table class="grid" id="ltable"></table></div>`;
@@ -334,6 +336,8 @@ async function viewLaws() {
 async function renderLaws() {
   $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === lawTab));
   const r = await api.listLaws(($('#lq') as HTMLInputElement).value.trim());
+  // Mở từ nút "Mở văn bản ...": văn bản chưa có điều nào trong kho thì hiện ở thẻ "Văn bản".
+  if (lawAutoTab) { lawAutoTab = false; if (!r.dieu.length && r.vanBan.length) { lawTab = 'vanBan'; $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === lawTab)); } }
   if (lawTab === 'dieu') {
     $('#lcount').textContent = `${r.dieu.length} điều luật`;
     $('#ltable').innerHTML = `<thead><tr><th>Điều</th><th>Văn bản</th><th>Tình trạng hiệu lực</th><th>Nguồn</th></tr></thead><tbody>${r.dieu.map((x: any) => `<tr class="click" data-id="${x.id}">
@@ -368,7 +372,7 @@ async function viewCite() {
       $('#cite-msg').textContent = rs.length ? `${rs.length} trích dẫn: ${n('khop')} khớp, ${n('khong_khop')} không khớp nội dung, ${n('khong_tim_thay')} không tìm thấy.` : 'Không thấy cụm trích dẫn nào (ví dụ "Điều 357 Bộ luật Dân sự").';
       $('#cite-result').innerHTML = rs.length ? `<table class="grid" id="cite-table"><thead><tr><th>Trích dẫn</th><th>Kết quả</th><th>Hiệu lực</th><th>Giải thích</th></tr></thead><tbody>${rs.map((r: any, i: number) => `<tr data-muc="${esc(r.muc)}" data-i="${i}" class="${r.id && r.loai === 'dieu_luat' ? 'click' : ''}">
         <td><b>${esc(r.trich_dan)}</b>${r.ten ? `<div class="hint">${esc(r.ten)}${r.so_hieu ? ' · ' + esc(r.so_hieu) : ''}</div>` : ''}<div class="hint">“${esc(r.doan_van.length > 180 ? r.doan_van.slice(0, 180) + '…' : r.doan_van)}”</div></td>
-        <td><span class="pill ${MUC_TD[r.muc][1]}">${MUC_TD[r.muc][0]}</span>${r.diem != null ? `<div class="hint">độ khớp ${Math.round(r.diem * 100)}%</div>` : ''}</td>
+        <td><span class="pill ${MUC_TD[r.muc][1]}">${MUC_TD[r.muc][0]}</span>${r.diem != null ? `<div class="hint">trùng từ khóa ${Math.round(r.diem * 100)}%</div>` : ''}</td>
         <td>${r.hieu_luc ? hlBadge(r.hieu_luc) : '—'}</td><td>${esc(r.ly_do)}${r.nguon_url ? `<div>${srcLink(r.nguon_url)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '';
       $$('#cite-table tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
         if ((e.target as HTMLElement).closest('a.src,button')) return;
