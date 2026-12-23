@@ -59,6 +59,18 @@ npx playwright test   # kiểm thử giao diện; đặt TLPL_E2E_DB=seed\seed.s
 
 Hoặc chạy workflow **Build va kiem thu** trên GitHub (runner `self-hosted, windows, vn`): nó tạo/nạp seed, chạy kiểm thử A, B, C và đính kèm bộ cài.
 
+## Tự đưa bộ cài lên Google Drive
+
+Sau khi build và kiểm thử đạt, quy trình "Build va kiem thu" chạy `scripts/upload-drive.ps1`: tải `TroLyPhapLuat-Setup-<phiên bản>.exe` và tệp `.sha256` lên Google Drive bằng rclone. Chỉ thêm tệp mới (`rclone copy --ignore-existing`); tệp cùng tên đã có trên Drive được giữ nguyên, không xóa hay ghi đè. Chưa cấu hình rclone thì bước này chỉ ghi "bỏ qua", không làm hỏng lượt build.
+Quy trình "Tai bo cai len Drive" tải bộ cài đang có trong thư mục `release` mà không build lại.
+
+Cấu hình một lần trên máy chạy kiểm thử (cùng tài khoản Windows chạy `run.cmd`):
+1. Cài rclone: `winget install Rclone.Rclone`, rồi đóng và mở lại cửa sổ `run.cmd` để trình chạy thấy lệnh `rclone`.
+2. Chạy `rclone config`, tạo remote tên `tlpl-drive`, loại `drive`, quyền `drive`. Ở bước `root_folder_id`, dán mã thư mục Drive đích (phần sau `/folders/` trong địa chỉ thư mục). Đăng nhập Google trong trình duyệt khi rclone mở ra.
+3. Kiểm tra: `rclone lsf tlpl-drive:` liệt kê đúng các tệp trong thư mục đích.
+
+Mã thư mục và mã truy cập nằm trong `%APPDATA%\rclone\rclone.conf` của máy, không nằm trong mã nguồn.
+
 ## Thêm một nguồn mới
 
 1. Tạo `src/ingest/adapters/<ten>.ts` xuất một `Adapter` { id, base, kind, run(ctx) }. Trong `run`: tải danh sách bằng `ctx.get`, tải trang chi tiết, bóc tách, gọi `ctx.emitVuAn` / `ctx.emitVanBan` / `ctx.emitDieu`. Trường không bóc tách được để trống và ghi tên trường vào `truong_thieu`. PDF ảnh quét: dùng `pdfTextOrOcr(ctx, bytes, nhãn)` trong `adapters/common.ts` và đánh dấu kết quả bằng `withOcrTag` / `tagOcrCase`.

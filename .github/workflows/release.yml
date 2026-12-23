@@ -94,6 +94,11 @@ jobs:
           $exe = (Get-ChildItem release\TroLyPhapLuat-Setup-*.exe | Select-Object -First 1).FullName
           powershell -ExecutionPolicy Bypass -File tests\windows\install-test.ps1 -Exe $exe
           if ($LASTEXITCODE -ne 0) { throw 'Install test has failed items' }
+      - name: Tải bộ cài lên Google Drive (nếu máy đã cấu hình rclone)
+        if: success()
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\upload-drive.ps1 -Dir release
+          if ($LASTEXITCODE -ne 0) { throw 'Upload to Google Drive failed' }
       - name: Ảnh chụp kiểm thử (mã base64 để lập báo cáo)
         if: always()
         run: |
