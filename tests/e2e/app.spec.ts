@@ -358,7 +358,7 @@ test('B13 kiểm tra trích dẫn: Khớp, Không khớp nội dung, Không tìm
   const f = dbOf(r);
   // Điều luật thật trong kho (không phải bản OCR), có câu đủ dài để làm "ý" của đoạn văn.
   const rows = q(f, `SELECT d.so_hieu_van_ban so, d.dieu, d.noi_dung nd, v.ten FROM dieu_luat d JOIN van_ban v ON v.so_hieu_chuan=lower(d.so_hieu_van_ban) AND v.nguon=d.nguon
-    WHERE length(d.noi_dung) BETWEEN 60 AND 2500 AND d.noi_dung NOT LIKE '%[Bản nhận dạng chữ%' AND d.khoan='' AND v.ten<>'' ORDER BY d.id LIMIT 400`);
+    WHERE length(d.noi_dung) BETWEEN 60 AND 2500 AND d.noi_dung NOT LIKE '%[Bản nhận dạng chữ%' AND d.khoan='' AND v.ten<>'' AND v.ten NOT LIKE '%,%' ORDER BY (v.ten LIKE 'Bộ luật%' OR v.ten LIKE 'Luật%') DESC, d.id LIMIT 400`);
   const sentence = (nd: string) => (String(nd).replace(/\s+/g, ' ').match(/[^.;:]{40,240}[.;]/u)?.[0] || '').replace(/^\s*(\d+\.|[a-zđ]\))\s*/u, '').replace(/[.;]$/, '').trim();
   const a = rows.find((x) => sentence(x.nd).split(' ').length >= 8)!;
   const b = rows.find((x) => x.so !== a.so && sentence(x.nd).split(' ').length >= 8 && !/hiệu lực|thi hành/i.test(x.nd))!;
