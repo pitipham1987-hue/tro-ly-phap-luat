@@ -330,5 +330,6 @@ test('bản cũ 1.5.1: đọc Word 97-2003, đổi phông TCVN3, chọn tệp đ
 
 test('câu đời thường về thừa kế không di chúc được đổi sang thuật ngữ', async () => {
   const { queryVariants } = await import('../../src/retrieval/query');
-  assert.ok(queryVariants('bố mẹ mất không để lại di chúc thì chia đất thế nào').some((v) => v.includes('thừa kế theo pháp luật')));
+  assert.ok(queryVariants('bố mẹ mất không để lại di chúc thì chia đất thế nào').some((v) => v.includes('thừa kế quyền sử dụng đất theo pháp luật')));
+  assert.ok(queryVariants('mẹ mất không có di chúc').some((v) => v.includes('thừa kế theo pháp luật')));
 });
