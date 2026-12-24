@@ -160,7 +160,8 @@ function scheduleLoop() {
       startIngest('hen_gio');
     }
   };
-  setInterval(check, 60 * 1000);
+  // Kiểm thử (TLPL_NO_AUTO_UPDATE=1): không tự chạy thu thập theo giờ, để dữ liệu không đổi giữa chừng.
+  if (process.env.TLPL_NO_AUTO_UPDATE !== '1') setInterval(check, 60 * 1000);
   // Chạy bù khi khởi động nếu lần cập nhật gần nhất đã quá 24 giờ
   if (process.env.TLPL_NO_AUTO_UPDATE !== '1') {
     const last = Date.parse(db.meta('cap_nhat_lan_cuoi') || '') || 0;

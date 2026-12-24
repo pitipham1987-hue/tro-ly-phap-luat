@@ -141,15 +141,18 @@ export function pickTopicUrls(urls: string[], re: RegExp, max: number, namToiDa?
     .sort((a, b) => year(b) - year(a)).slice(0, max);
 }
 
-async function collectTopics(ctx: IngestContext, urls: string[]) {
-  const daTai = new Set<string>();
-  for (const cd of CHU_DE_BO_SUNG) {
-    const picks = pickTopicUrls(urls, cd.re, cd.toiDa, cd.cu?.namToiDa).filter((u) => !daTai.has(u));
-    ctx.log(`vbpl: chủ đề "${cd.ten}": ${picks.length} văn bản trung ương trên sơ đồ trang`);
+/** Thu thập theo chủ đề. phienBanCu=false: các chủ đề thường; true: chỉ chủ đề phiên bản cũ (chạy sau cùng, khi đã có thêm
+ *  liên kết "văn bản liên quan" từ các trang đã tải, vì sơ đồ trang thường không có văn bản cũ). */
+async function collectTopics(ctx: IngestContext, urls: Set<string>, phienBanCu: boolean, daTai = new Set<string>(), lienQuan = new Set<string>()) {
+  for (const cd of CHU_DE_BO_SUNG.filter((c) => !!c.cu === phienBanCu)) {
+    const picks = pickTopicUrls([...urls], cd.re, cd.toiDa, cd.cu?.namToiDa).filter((u) => !daTai.has(u));
+    ctx.log(`vbpl: chủ đề "${cd.ten}": ${picks.length} văn bản trung ương trên sơ đồ trang và liên kết văn bản liên quan`);
+    if (cd.cu) ctx.log(`vbpl: phiên bản cũ: các trang cùng họ văn bản (mọi năm): ${pickTopicUrls([...urls], cd.re, 30).map((u) => u.slice(u.lastIndexOf('/') + 1).slice(0, 60)).join(', ') || 'không có'}`);
     for (const u of picks) {
       const res = await ctx.tryGet(u); if (!res) continue;
       ctx.saveRaw?.(`vbpl-chude-${u.slice(u.lastIndexOf('/') + 1).slice(0, 40)}.html`, res.text.slice(0, 300000));
       const d = parseVbplPage(res.text);
+      for (const l of d.links) lienQuan.add(l);
       if (!d.so_hieu) { ctx.reject(u, 'Thiếu số hiệu văn bản'); continue; }
       if (!d.tinh_trang) { ctx.reject(u, `${d.so_hieu}: không bóc được tình trạng hiệu lực, không đưa vào chủ đề`); continue; }
       if (cd.cu) {
@@ -202,7 +205,9 @@ export const vbplAdapter: Adapter = {
     }
     if (!/<sitemapindex/i.test(idx.text)) for (const m of maps) if (m.includes('/van-ban/chi-tiet/')) urls.add(m);
     ctx.log(`vbpl: sơ đồ trang có ${urls.size} văn bản`);
-    await collectTopics(ctx, [...urls]);
+    // Liên kết "văn bản liên quan" của các trang chủ đề: chỉ dùng để tìm phiên bản cũ, không đổi cách chọn văn bản được trích.
+    const daTai = new Set<string>(); const lienQuan = new Set<string>();
+    await collectTopics(ctx, urls, false, daTai, lienQuan);
     const fullDone = new Set<string>();
     const pending = [...laws]; const done = new Map<string, ReturnType<typeof parseVbplPage>>();
     // Hai lượt: lượt 2 dùng thêm liên kết văn bản liên quan thu được từ các trang đã tải (văn bản không có trong sơ đồ trang).
@@ -245,5 +250,6 @@ export const vbplAdapter: Adapter = {
         for (const w of wanted) if (!arts.some((x) => x.dieu === w)) ctx.reject(pick.url, `Không tách được ${w} trong ${d.so_hieu}`);
       }
     }
+    await collectTopics(ctx, new Set([...urls, ...lienQuan]), true, daTai);
   },
 };
