@@ -158,6 +158,8 @@ export async function docToanVanCu(ctx: IngestContext, urls: string[], label: st
   for (const a of urls.slice(0, 4)) {
     const ten = a.split('/').pop() || a;
     const f = await ctx.tryGet(a);
+    // Tệp RTF có thể được trả về dạng chữ (text/rtf): dùng lại dạng byte.
+    if (f && !f.bytes && /^\{\\rtf/.test(f.text || '')) f.bytes = new Uint8Array(Buffer.from(f.text, 'utf8'));
     if (!f?.bytes) { thu.push(`${ten}: không tải được`); continue; }
     let text = ''; let ocr = false; let ghi = '';
     try {

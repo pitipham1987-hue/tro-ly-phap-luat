@@ -6,7 +6,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 [hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .app{display:flex;height:100vh;min-width:1024px}
-.sidebar{width:260px;flex:none;background:var(--bg2);border-right:1px solid var(--bd);display:flex;flex-direction:column;padding:10px;gap:6px}
+.sidebar{width:260px;flex:none;background:var(--bg2);border-right:1px solid var(--bd);display:flex;flex-direction:column;padding:10px;gap:6px;overflow-y:auto}
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;padding:6px 6px 10px;font-size:14px}
 .btn-new{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);background:var(--bg);border-radius:10px;padding:9px 12px;cursor:pointer;text-align:left}
 .btn-new:hover,.nav button:hover,.history button:hover,.about-link:hover{background:var(--bg3)}
@@ -15,7 +15,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .nav button,.about-link{border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer}
 .nav button.active{background:var(--bg3);font-weight:600}
 .hist-title{font-size:12px;color:var(--fg3);margin:10px 8px 2px}
-.history{flex:1;overflow:auto;display:flex;flex-direction:column;gap:1px}
+/* Màn hình thấp (ví dụ 1366×768): danh sách lịch sử giữ tối thiểu 150px, cả thanh bên cuộn được, không bị ép về 0. */
+.history{flex:1 0 150px;min-height:150px;overflow:auto;display:flex;flex-direction:column;gap:1px}
 .history .item{display:flex;align-items:center;border-radius:8px}
 .history .item.active{background:var(--bg3)}
 .history button.open{flex:1;border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

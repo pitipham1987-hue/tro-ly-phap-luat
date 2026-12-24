@@ -225,7 +225,7 @@ test('B8 chuyển sáng/tối', async () => {
 test('B9 ảnh chụp 1024×700 và 1920×1080', async () => {
   const { app, page } = r;
   for (const [w, h] of [[1024, 700], [1920, 1080]]) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows()[0]; win.unmaximize(); win.setContentSize(w, h); }, [w, h]);
+    await app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows().find((x) => x.isVisible())!; win.unmaximize(); win.setContentSize(w, h); }, [w, h]);
     await page.waitForTimeout(400);
     const vw = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
     // Khi màn hình máy kiểm thử tắt/khóa, Windows thu nhỏ vùng hiển thị nên cửa sổ không lên đủ cỡ.
@@ -429,8 +429,11 @@ test('B15 phản hồi 👍/👎: lưu trên máy, Tổng quan hiện tỉ lệ 
   await box.locator('[data-fb="-1"]').click();
   await box.locator('[data-ly-do="Thiếu căn cứ"]').click();
   await poll(() => q(dbOf(r), 'SELECT danh_gia FROM phan_hoi WHERE tin_nhan_id=?', [id])[0]?.danh_gia).toBe(-1);
-  // Mở lại cuộc trò chuyện: đánh giá vẫn còn.
+  // Mở lại cuộc trò chuyện: đánh giá vẫn còn. Cửa sổ nhỏ nhất (1024×700, màn hình 1366×768): danh sách lịch sử vẫn đủ chỗ bấm.
+  const size = await r.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.isVisible())!; const s = w.getSize(); w.setSize(1024, 700); return s; });
+  await expect.poll(async () => (await page.locator('#history').boundingBox())?.height || 0).toBeGreaterThanOrEqual(140);
   await page.locator('#history button.open').first().click();
+  await r.app.evaluate(({ BrowserWindow }, s) => { BrowserWindow.getAllWindows().find((x) => x.isVisible())!.setSize(s[0], s[1]); }, size);
   await expect(page.locator('.msg.bot .body').last().locator('[data-fb="-1"]')).toHaveClass(/on/);
   // Tổng quan: số câu trả lời, số 👎 tuần này khớp CSDL.
   await page.click('[data-nav="dashboard"]');

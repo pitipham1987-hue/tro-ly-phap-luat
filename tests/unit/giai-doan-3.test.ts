@@ -253,6 +253,8 @@ test('phiên bản cũ: chỉ lấy văn bản mà luật lớn trong kho ghi r�
   // Lần loại của bản 1.5.0 (không ghi tệp đã thử, khi chưa đọc được Word 97-2003 và phông TCVN3): được thử lại.
   db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 0 điều từ tệp đính kèm, không đưa vào kho', now]);
   assert.equal(oldTargets(db).length, 1);
+  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 0 điều từ tệp đính kèm, không đưa vào kho (45.rtf: không tải được)', now]);
+  assert.equal(oldTargets(db).length, 1, 'tải tệp lỗi: thử lại');
   db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 2 điều từ tệp đính kèm, không đưa vào kho (45.pdf: PDF có lớp chữ, 300 ký tự, 2 điều)', now]);
   assert.equal(oldTargets(db).length, 0);
 });
@@ -307,7 +309,7 @@ test('bản cũ 1.5.1: đọc Word 97-2003, đổi phông TCVN3, chọn tệp đ
   // Tệp đính kèm: .doc chữ TCVN3 tách đủ điều; PDF lớp chữ ít điều thì OCR.
   const many = Array.from({ length: 12 }, (_, i) => `§iÒu ${i + 1}. Quy ®Þnh ${i + 1}\nNéi dung.`).join('\n');
   const logs: string[] = [];
-  const ctx: any = { tryGet: async (u: string) => (u.endsWith('.rtf') ? { text: '', bytes: rt } : u.endsWith('.doc') ? { text: '', bytes: dt } : u.endsWith('a.pdf') ? { text: '', bytes: new Uint8Array(Buffer.from('%PDF-1.4 x')) } : null), ocr: async () => many.replace(/§iÒu/g, 'Điều'), log: (m: string) => logs.push(m) };
+  const ctx: any = { tryGet: async (u: string) => (u.endsWith('.rtf') ? { text: Buffer.from(rt).toString('utf8') } : u.endsWith('.doc') ? { text: '', bytes: dt } : u.endsWith('a.pdf') ? { text: '', bytes: new Uint8Array(Buffer.from('%PDF-1.4 x')) } : null), ocr: async () => many.replace(/§iÒu/g, 'Điều'), log: (m: string) => logs.push(m) };
   const r1 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/a.doc'], '1/2003/QH11');
   assert.equal(r1.arts.length, 14); assert.equal(r1.ocr, false); assert.match(r1.thu[0], /a\.doc: Word 97-2003, đổi phông TCVN3, \d+ ký tự, 14 điều/);
   const r4 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/13971_l19qh.rtf'], '19/2003/QH11');

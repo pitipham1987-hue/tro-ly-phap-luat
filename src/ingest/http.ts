@@ -11,7 +11,7 @@ export class BlockedError extends Error { constructor(m: string) { super(m); thi
 const CAPTCHA_HINTS = /captcha|recaptcha|hcaptcha|cf-challenge|verify you are human|xác minh bạn không phải|you have been blocked|access denied/i;
 
 export interface FetchResult { url: string; status: number; text: string; contentType: string; bytes?: Uint8Array }
-const BINARY_CT = /application\/(?:pdf|octet-stream|msword|vnd\.|zip)/i;
+const BINARY_CT = /application\/(?:pdf|octet-stream|msword|vnd\.|zip|rtf)|text\/rtf/i;
 
 export class PoliteFetcher {
   private last = new Map<string, number>();
