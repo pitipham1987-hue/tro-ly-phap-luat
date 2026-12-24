@@ -427,12 +427,14 @@ function bindPins(root: ParentNode) {
 /* ---------- Đồ thị pháp lý: thẻ "Liên kết" ---------- */
 const cut = (s: string, n: number) => (s || '').length > n ? s.slice(0, n - 1) + '…' : (s || '');
 function graphSvg(center: string, left: { t: string; s: string }[], right: { t: string; s: string }[]): string {
+  // Sơ đồ dọc cho khung bên phải (hẹp): nút điều luật ở trên, cột trái văn bản sửa đổi/thay thế, cột phải vụ án.
   const L = left.slice(0, 6); const R = right.slice(0, 8);
-  const rows = Math.max(L.length, R.length, 1); const H = rows * 36 + 24; const W = 660; const cy = H / 2;
-  const yOf = (i: number, n: number) => (H - (n - 1) * 36) / 2 + i * 36;
-  const node = (x: number, y: number, t: string, s: string, cls: string, anchor = 'middle') => `<g class="gn ${cls}"><rect x="${anchor === 'end' ? x - 190 : anchor === 'start' ? x : x - 80}" y="${y - 14}" width="${anchor === 'middle' ? 160 : 190}" height="28" rx="8"></rect><text x="${anchor === 'end' ? x - 8 : anchor === 'start' ? x + 8 : x}" y="${y + 4}" text-anchor="${anchor}"><title>${esc(t + (s ? ' — ' + s : ''))}</title>${esc(cut(t, anchor === 'middle' ? 22 : 27))}</text></g>`;
-  const lines = [...L.map((_, i) => `<line x1="${W / 2 - 80}" y1="${cy}" x2="210" y2="${yOf(i, L.length)}"></line>`), ...R.map((_, i) => `<line x1="${W / 2 + 80}" y1="${cy}" x2="450" y2="${yOf(i, R.length)}"></line>`)].join('');
-  return `<svg class="graph" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Sơ đồ liên kết">${lines}${L.map((n, i) => node(210, yOf(i, L.length), n.t, n.s, 'vb', 'end')).join('')}${R.map((n, i) => node(450, yOf(i, R.length), n.t, n.s, 'va', 'start')).join('')}${node(W / 2, cy, center, '', 'ct')}</svg>
+  const W = 380; const top = 22; const y0 = 78; const rows = Math.max(L.length, R.length, 1); const H = y0 + rows * 34;
+  const node = (cx: number, y: number, t: string, s: string, cls: string, w = 172) => `<g class="gn ${cls}"><rect x="${cx - w / 2}" y="${y - 13}" width="${w}" height="26" rx="8"></rect><text x="${cx}" y="${y + 4}" text-anchor="middle"><title>${esc(t + (s ? ' — ' + s : ''))}</title>${esc(cut(t, 26))}</text></g>`;
+  const lx = 94; const rx = 286;
+  const lines = [...L.map((_, i) => `<line x1="${W / 2}" y1="${top + 13}" x2="${lx}" y2="${y0 + i * 34 - 13}"></line>`), ...R.map((_, i) => `<line x1="${W / 2}" y1="${top + 13}" x2="${rx}" y2="${y0 + i * 34 - 13}"></line>`)].join('');
+  const head = `${L.length ? `<text class="gh" x="${lx}" y="${y0 - 26}" text-anchor="middle">Văn bản</text>` : ''}${R.length ? `<text class="gh" x="${rx}" y="${y0 - 26}" text-anchor="middle">Vụ án</text>` : ''}`;
+  return `<svg class="graph" viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W * 1.3}px" role="img" aria-label="Sơ đồ liên kết">${lines}${head}${L.map((n, i) => node(lx, y0 + i * 34, n.t, n.s, 'vb')).join('')}${R.map((n, i) => node(rx, y0 + i * 34, n.t, n.s, 'va')).join('')}${node(W / 2, top, center, '', 'ct', 200)}</svg>
     ${left.length > 6 || right.length > 8 ? '<div class="hint">Sơ đồ chỉ vẽ tối đa 6 văn bản và 8 vụ án; danh sách đầy đủ ở dưới.</div>' : ''}`;
 }
 function lawLinksHtml(g: any): string {

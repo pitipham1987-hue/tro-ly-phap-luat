@@ -12,6 +12,15 @@
 
 Cài bản mới đè lên bản cũ giữ nguyên dữ liệu và cài đặt. Khi gỡ trong "Apps & features", ứng dụng hỏi có xóa dữ liệu đã thu thập hay không.
 
+## Có gì mới trong bản 1.4.0 (giai đoạn 2)
+
+Đưa app từ hỏi đáp sang xử lý vụ việc. Mọi tính năng chạy trên máy; tài liệu của người dùng không rời khỏi máy.
+
+1. **Đồ thị pháp lý cục bộ:** bảng `lien_ket` (vụ án, điều luật, văn bản) dựng lại mỗi lần xây chỉ mục. Loại liên kết: áp dụng (điều luật nêu ở phần quyết định / pháp luật liên quan của bản án), viện dẫn trong nhận định, sửa đổi, thay thế (từ thẻ hiệu lực), phúc thẩm của / giám đốc thẩm của (bản án cấp dưới được nêu số và đúng tên tòa), áp dụng án lệ. Mỗi liên kết ghi căn cứ. Khung điều luật và vụ án có thẻ "Liên kết" kèm sơ đồ; Kho điều luật có cột số vụ án viện dẫn. Không nối khi tên luật trùng nhiều văn bản hoặc cùng số bản án mà khác tòa.
+2. **Vụ án tương tự theo tình huống:** màn "Vụ án tương tự" (hoặc nút "5 vụ gần nhất theo tình huống" dưới câu trả lời). Gộp 3 tín hiệu: từ khóa, theo nghĩa (vector e5), và đồ thị (vụ án áp dụng cùng điều luật). Hiện 5 vụ gần nhất, lý do gần (điều luật chung, cụm từ trùng), đếm kết quả theo chiều (chấp nhận / không chấp nhận, giữ nguyên / sửa hoặc hủy, có tội / không phạm tội) và luôn thêm 1 vụ ngược chiều nếu kho có. Luôn ghi "Mẫu N vụ án trong kho trên máy, không đại diện cho toàn quốc".
+3. **Phân tích tài liệu:** kéo thả hoặc chọn tệp PDF (kể cả ảnh quét, nhận dạng bằng Tesseract đi kèm), Word .docx, .txt, tối đa 30 MB. App tóm tắt bằng câu trích nguyên văn theo từng phần (nội dung vụ việc, nhận định, quyết định), lập dòng thời gian từ các ngày tháng (bỏ ngày ban hành văn bản luật), kiểm tra điều luật được trích (có trong kho, thẻ hiệu lực, nội dung) và tìm vụ án tương tự bằng chính các điều đó. Chữ và kết quả lưu trong bảng `tai_lieu`; tệp gốc không bị sao chép. Tệp .doc (Word 97-2003) chưa đọc được: lưu lại thành .docx hoặc PDF.
+4. **Hồ sơ vụ việc:** màn "Hồ sơ vụ việc" (bảng `ho_so`, `ho_so_muc`). Mỗi hồ sơ gom cuộc trò chuyện, tài liệu, ghi chú, điều luật và vụ án đã ghim (nút 📌 trên khung điều luật, vụ án, tài liệu và thanh cuộc trò chuyện). Xuất cả hồ sơ ra Word/PDF. Xóa hồ sơ không xóa bản ghi gốc. Nâng cấp gói seed không đụng tới hồ sơ và tài liệu.
+
 ## Có gì mới trong bản 1.3.0 (giai đoạn 1)
 
 Mọi tính năng chạy trên máy, không gửi dữ liệu của người dùng ra ngoài.
@@ -42,6 +51,11 @@ src/agent/         ghép câu trả lời 3 phần; context.ts (hỏi tiếp), c
 src/retrieval/validity.ts  thẻ hiệu lực, văn bản thay thế / sửa đổi
 src/shared/scope.ts        lĩnh vực (phạm vi) khi hỏi
 src/main/export.ts         xuất Word (.docx tự ghi) và PDF
+src/retrieval/graph.ts     đồ thị pháp lý cục bộ (bảng lien_ket)
+src/retrieval/outcome.ts   chiều kết quả vụ án, chiều ngược
+src/agent/similar.ts       vụ án tương tự theo tình huống
+src/agent/docanalysis.ts   phân tích tài liệu (src/ingest/docx.ts đọc .docx)
+src/main/hoso.ts           hồ sơ vụ việc
 src/renderer/      giao diện
 tests/             unit, e2e (Playwright _electron), windows (cài/gỡ)
 ```

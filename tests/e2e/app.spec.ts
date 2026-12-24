@@ -5,7 +5,7 @@ import { test, expect, _electron as electron, ElectronApplication, Page } from '
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { unzipStore } from '../../src/main/export';
+import { unzipStore, zipStore } from '../../src/main/export';
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -77,9 +77,9 @@ test('B1 cửa sổ không trắng, không lỗi console đỏ', async () => {
   expect(r.errors).toEqual([]);
 });
 
-test('B2 cả 6 màn hình mở được, nút điều hướng phản hồi', async () => {
+test('B2 mọi màn hình mở được, nút điều hướng phản hồi', async () => {
   const { page } = r;
-  const screens: [string, string][] = [['dashboard', '[data-kpi]'], ['cases', '#ctable'], ['laws', '#ltable'], ['cite', '#cite-text'], ['runs', '#run-now'], ['settings', '#s-save'], ['about', '#app-version'], ['chat', '#q']];
+  const screens: [string, string][] = [['dashboard', '[data-kpi]'], ['cases', '#ctable'], ['laws', '#ltable'], ['cite', '#cite-text'], ['similar', '#sim-text'], ['docs', '#drop'], ['hoso', '#hs-create'], ['runs', '#run-now'], ['settings', '#s-save'], ['about', '#app-version'], ['chat', '#q']];
   for (const [nav, sel] of screens) {
     await page.click(nav === 'chat' ? '#btn-new' : `[data-nav="${nav}"]`);
     await expect(page.locator(sel).first()).toBeVisible();
@@ -470,5 +470,183 @@ test('B16 lĩnh vực mới trong bộ lọc; không tìm thấy thì gợi ý c
     await expect(page.locator('.msg.user').last()).toContainText(g);
     await expect(page.locator('.msg.bot .body').last()).toHaveAttribute('data-mode', /found|notfound/, { timeout: 60_000 });
   } else console.warn('[B16] câu "nhà xây trên đất" có căn cứ trong phạm vi Hành chính; bỏ qua phần gợi ý hỏi lại');
+  expect(r.errors).toEqual([]);
+});
+
+/* ================= Giai đoạn 2 (bản 1.4.0) ================= */
+
+test('B17 đồ thị pháp lý: thẻ Liên kết của điều luật khớp bảng lien_ket, mở được vụ án liên kết', async () => {
+  const { page } = r;
+  // Bảng liên kết được dựng khi khởi động và ghi xuống đĩa sau một nhịp ngắn.
+  await poll(() => Number(q(dbOf(r), "SELECT COUNT(*) n FROM lien_ket WHERE tu_loai='vu_an' AND den_loai='dieu_luat'")[0].n) > 0).toBe(true);
+  // Điều luật có nhiều vụ án liên kết nhất (theo SQLite).
+  const top = q(dbOf(r), `SELECT d.id, d.dieu, d.so_hieu_van_ban AS so, COUNT(DISTINCT l.tu) AS n FROM lien_ket l JOIN dieu_luat d ON d.id=CAST(l.den AS INTEGER)
+    WHERE l.den_loai='dieu_luat' AND l.tu_loai='vu_an' GROUP BY d.id ORDER BY n DESC LIMIT 1`)[0];
+  expect(top, 'kho phải có ít nhất một liên kết vụ án -> điều luật').toBeTruthy();
+  console.log(`[B17] ${top.dieu} ${top.so}: ${top.n} vụ án liên kết; tổng liên kết theo loại: ${JSON.stringify(q(dbOf(r), 'SELECT loai, COUNT(*) n FROM lien_ket GROUP BY loai'))}`);
+  await page.click('[data-nav="laws"]');
+  await page.fill('#lq', top.so);
+  const row = page.locator(`#ltable tr.click[data-id="${top.id}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row.locator('[data-so-vu-an]')).toHaveAttribute('data-so-vu-an', String(top.n));
+  await row.locator('td').first().click();
+  await expect(page.locator('#panel')).toBeVisible();
+  await page.locator('#panel [data-ptab="lk"]').click();
+  const pane = page.locator('#panel [data-pane="lk"]');
+  await expect(pane.locator('[data-lk-case]').first()).toBeVisible({ timeout: 15_000 });
+  await expect(pane.locator('[data-lk-case]')).toHaveCount(Number(top.n));
+  await expect(pane.locator('svg.graph')).toBeVisible();
+  // Mỗi vụ án hiện trong thẻ đều có liên kết tới điều này trong SQLite.
+  const ids = await pane.locator('[data-lk-case]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.lkCase));
+  for (const id of ids) expect(q(dbOf(r), "SELECT 1 FROM lien_ket WHERE tu_loai='vu_an' AND tu=? AND den_loai='dieu_luat' AND den=?", [String(id), String(top.id)]).length).toBe(1);
+  await shot(page, { path: path.join(SHOTS, '19-do-thi-lien-ket.png') });
+  const so = String(q(dbOf(r), 'SELECT so_hieu FROM vu_an WHERE id=?', [Number(ids[0])])[0].so_hieu);
+  await pane.locator('[data-lk-case]').first().click();
+  await expect(page.locator('#panel-body h3').first()).toHaveText(so);
+  // Vụ án mở ra cũng có thẻ Liên kết, trong đó có lại điều luật ban đầu.
+  await page.locator('#panel [data-ptab="lk"]').click();
+  await expect(page.locator(`#panel [data-pane="lk"] [data-lk-law="${top.id}"]`)).toBeVisible({ timeout: 15_000 });
+  await page.click('#panel-close');
+  expect(r.errors).toEqual([]);
+});
+
+test('B18 vụ án tương tự: tối đa 5 vụ + vụ ngược chiều, đếm kết quả, ghi rõ mẫu nhỏ; mở từ câu trả lời chat', async () => {
+  const { page } = r;
+  const tong = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM vu_an')[0].n);
+  const c = q(dbOf(r), "SELECT id, ten, tom_tat FROM vu_an WHERE nhom='dan_su' AND length(ten)>10 ORDER BY length(tom_tat) DESC LIMIT 1")[0];
+  const moTa = `${c.ten}. ${String(c.tom_tat || '').slice(0, 300)}`;
+  await page.click('[data-nav="similar"]');
+  await page.fill('#sim-text', moTa);
+  await page.click('#sim-run');
+  await expect(page.locator('#sim-result')).toHaveAttribute('data-done', '1', { timeout: 60_000 });
+  await expect(page.locator('#sim-result [data-mau]')).toContainText(`Mẫu ${tong} vụ án`);
+  await expect(page.locator('#sim-result [data-mau]')).toContainText('không đại diện cho toàn quốc');
+  const cards = page.locator('#sim-result [data-sim-card]');
+  const n = await cards.count();
+  expect(n).toBeGreaterThan(0);
+  const ngoai = await page.locator('#sim-result [data-sim-card][data-ngoai-top]').count();
+  expect(n - ngoai).toBeLessThanOrEqual(5); expect(ngoai).toBeLessThanOrEqual(1);
+  const tk = await page.locator('#sim-result [data-tk-n]').evaluateAll((els) => els.reduce((a, e) => a + Number((e as HTMLElement).dataset.tkN), 0));
+  expect(tk).toBe(n - ngoai);
+  const note = (await page.locator('#sim-result [data-nguoc-note]').textContent()) || '';
+  if (/vụ ngược chiều/.test(note) && !/không có/i.test(note)) expect(await page.locator('#sim-result [data-nguoc]').count()).toBeGreaterThan(0);
+  console.log(`[B18] ${n} thẻ (${ngoai} thêm ngoài 5 vụ), ghi chú: ${note}`);
+  await shot(page, { path: path.join(SHOTS, '20-vu-an-tuong-tu.png') });
+  await cards.first().click();
+  await expect(page.locator('#panel')).toBeVisible();
+  await page.click('#panel-close');
+  // Từ câu trả lời chat
+  const question = (await (async () => { await page.click('#btn-new'); return page.locator('#suggest button[data-scope="dan_su"]').first().getAttribute('data-q'); })())!;
+  const box = await ask(page, question, 'dan_su');
+  if ((await box.getAttribute('data-mode')) === 'found') {
+    await box.locator('[data-sim-from]').click();
+    await expect(page.locator('#sim-text')).toHaveValue(question);
+    await expect(page.locator('#sim-result')).toHaveAttribute('data-done', '1', { timeout: 60_000 });
+    await expect(page.locator('#sim-scope')).toHaveValue('dan_su');
+  }
+  expect(r.errors).toEqual([]);
+});
+
+const BAN_AN_KT = ['TÒA ÁN NHÂN DÂN HUYỆN KIỂM THỬ', 'Bản án số: 77/2099/DS-ST', 'Ngày 15 tháng 3 năm 2099', 'NỘI DUNG VỤ ÁN:',
+  'Ngày 02/01/2099, nguyên đơn khởi kiện yêu cầu bị đơn trả lại khoản tiền vay KIỂM THỬ. Tháng 6/2098 hai bên đã hòa giải nhưng không thành.',
+  'NHẬN ĐỊNH CỦA TÒA ÁN:', 'Xét thấy yêu cầu của nguyên đơn là có căn cứ theo Điều 463 Bộ luật Dân sự năm 2015 về hợp đồng vay tài sản.',
+  'QUYẾT ĐỊNH:', 'Căn cứ Điều 463 Bộ luật Dân sự năm 2015;', 'Chấp nhận yêu cầu khởi kiện của nguyên đơn. Buộc bị đơn trả cho nguyên đơn số tiền vay.'];
+
+test('B19 phân tích tài liệu: PDF và Word, tóm tắt, dòng thời gian, trích dẫn có hiệu lực, vụ tương tự; tệp .doc báo lỗi rõ', async () => {
+  const { page } = r;
+  await page.click('[data-nav="docs"]');
+  await expect(page.locator('#drop')).toContainText('không gửi đi đâu');
+  // Word .docx dựng ngay trong kiểm thử
+  const xml = `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${BAN_AN_KT.map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`;
+  const docx = path.join(r.dir, 'ban-an-kiem-thu.docx');
+  fs.writeFileSync(docx, zipStore([['word/document.xml', Buffer.from(xml, 'utf8')]]));
+  const before = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM tai_lieu')[0].n);
+  await page.setInputFiles('#doc-file', docx);
+  await expect(page.locator('#doc-msg')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  const res = page.locator('#doc-result');
+  await expect(res.locator('h3').first()).toHaveText('ban-an-kiem-thu.docx');
+  await expect(res.locator('[data-doc-sec="tom_tat"] .quote').first()).toBeVisible();
+  expect(await res.locator('#doc-timeline tr[data-ngay]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.ngay))).toEqual(['2098-06-00', '2099-01-02', '2099-03-15']);
+  const cite = res.locator('#doc-cite tbody tr');
+  expect(await cite.count()).toBeGreaterThan(0);
+  await expect(res.locator('[data-doc-sec="vu_an"] [data-mau]')).toContainText('không đại diện cho toàn quốc');
+  await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM tai_lieu')[0].n)).toBe(before + 1);
+  await shot(page, { path: path.join(SHOTS, '21-phan-tich-tai-lieu.png') });
+  // Ghim tài liệu vào hồ sơ mới
+  await res.locator('.pin [data-pin-open]').click();
+  await res.locator('.pin [data-pin-select]').selectOption('__new');
+  await res.locator('.pin [data-pin-new]').fill('Hồ sơ KIỂM THỬ B19');
+  await res.locator('.pin [data-pin-save]').click();
+  await expect(res.locator('.pin .pin-state')).toContainText('Hồ sơ KIỂM THỬ B19');
+  await poll(() => q(dbOf(r), "SELECT COUNT(*) n FROM ho_so_muc m JOIN ho_so h ON h.id=m.ho_so_id WHERE h.ten='Hồ sơ KIỂM THỬ B19' AND m.loai='tai_lieu'")[0].n).toBe(1);
+  // PDF có lớp chữ (bản án giả trong bộ kiểm thử)
+  await page.setInputFiles('#doc-file', path.join(ROOT, 'tests/fixtures/banan-900001.pdf'));
+  await expect(page.locator('#doc-msg')).toHaveAttribute('data-state', 'done', { timeout: 60_000 });
+  await expect(res.locator('h3').first()).toHaveText('banan-900001.pdf');
+  await expect(page.locator('#doc-list [data-doc-row]')).toHaveCount(before + 2);
+  // Tệp Word 97-2003 (.doc): báo lỗi, không treo
+  const doc = path.join(r.dir, 'cu.doc'); fs.writeFileSync(doc, Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(600)]));
+  await page.setInputFiles('#doc-file', doc);
+  await expect(page.locator('#doc-msg')).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await expect(page.locator('#doc-msg')).toContainText('.docx');
+  expect(r.errors).toEqual([]);
+});
+
+test('B20 hồ sơ vụ việc: tạo, ghim điều luật và hội thoại, ghi chú, xuất Word gom đủ, xóa', async () => {
+  const { page } = r;
+  // Một cuộc trò chuyện để ghim
+  await page.click('#btn-new');
+  const question = (await page.locator('#suggest button[data-scope="dan_su"]').first().getAttribute('data-q'))!;
+  await ask(page, question, 'tat_ca');
+  await page.locator('.conv-bar .pin [data-pin-open]').click();
+  await page.locator('.conv-bar .pin [data-pin-select]').selectOption('__new');
+  await page.locator('.conv-bar .pin [data-pin-new]').fill('Hồ sơ KIỂM THỬ B20');
+  await page.locator('.conv-bar .pin [data-pin-save]').click();
+  await expect(page.locator('.conv-bar .pin .pin-state')).toContainText('Hồ sơ KIỂM THỬ B20');
+  const hsId = Number(await page.locator('.conv-bar .pin .pin-state').getAttribute('data-pinned'));
+  // Ghim một điều luật từ Kho điều luật
+  const law = q(dbOf(r), 'SELECT id, dieu, so_hieu_van_ban AS so FROM dieu_luat ORDER BY id LIMIT 1')[0];
+  await page.click('[data-nav="laws"]');
+  await page.fill('#lq', law.so);
+  await page.locator(`#ltable tr.click[data-id="${law.id}"] td`).first().click();
+  await page.locator('#panel .pin [data-pin-open]').click();
+  await page.locator('#panel .pin [data-pin-select]').selectOption(String(hsId));
+  await page.locator('#panel .pin [data-pin-save]').click();
+  await expect(page.locator('#panel .pin .pin-state')).toContainText('Đã ghim vào «Hồ sơ KIỂM THỬ B20»');
+  // Ghim lần nữa: không trùng
+  await page.locator('#panel .pin [data-pin-open]').click();
+  await page.locator('#panel .pin [data-pin-select]').selectOption(String(hsId));
+  await page.locator('#panel .pin [data-pin-save]').click();
+  await expect(page.locator('#panel .pin .pin-state')).toContainText('Đã có sẵn trong');
+  await page.click('#panel-close');
+  // Mở hồ sơ, thêm ghi chú
+  await page.click('[data-nav="hoso"]');
+  await page.locator(`#hs-list [data-hs-id="${hsId}"]`).click();
+  await expect(page.locator('#hs-title')).toHaveText('Hồ sơ KIỂM THỬ B20');
+  await page.fill('#hs-note', 'Hạn nộp chứng cứ KIỂM THỬ 20/02/2099');
+  await page.click('#hs-note-add');
+  await expect(page.locator('[data-hs-sec="ghi_chu"] .note-text')).toHaveText('Hạn nộp chứng cứ KIỂM THỬ 20/02/2099');
+  await expect(page.locator('[data-hs-sec="dieu_luat"] [data-lk-law]')).toHaveCount(1);
+  await expect(page.locator('[data-hs-sec="hoi_thoai"] [data-hs-conv]')).toHaveCount(1);
+  await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM ho_so_muc WHERE ho_so_id=?', [hsId])[0]?.n ?? 0)).toBe(3);
+  await shot(page, { path: path.join(SHOTS, '22-ho-so-vu-viec.png') });
+  // Xuất Word cả hồ sơ
+  await page.locator('[data-hs-export="docx"]').click();
+  await expect(page.locator('#hs-msg')).toContainText('Đã lưu', { timeout: 20_000 });
+  const file = (await page.locator('#hs-msg').getAttribute('data-file'))!;
+  const xml = unzipStore(fs.readFileSync(file)).get('word/document.xml')!.toString('utf8');
+  for (const t of ['Hồ sơ vụ việc — Hồ sơ KIỂM THỬ B20', 'Hạn nộp chứng cứ KIỂM THỬ 20/02/2099', 'Điều luật đã ghim', law.dieu, 'Các cuộc trò chuyện trong hồ sơ', question.replace(/&/g, '&amp;'), 'chỉ để tham khảo']) expect(xml, t).toContain(t);
+  await page.locator('[data-hs-export="pdf"]').click();
+  await expect(page.locator('#hs-msg')).toContainText('.pdf', { timeout: 30_000 });
+  // Mở hội thoại từ hồ sơ về đúng màn chat
+  await page.locator('[data-hs-sec="hoi_thoai"] [data-hs-conv]').click();
+  await expect(page.locator('.msg.user').first()).toContainText(question);
+  // Xóa hồ sơ (bấm 2 lần), hội thoại gốc vẫn còn
+  await page.click('[data-nav="hoso"]');
+  await page.locator(`#hs-list [data-hs-id="${hsId}"]`).click();
+  await page.click('#hs-del'); await page.click('#hs-del');
+  await expect(page.locator(`#hs-list [data-hs-id="${hsId}"]`)).toHaveCount(0);
+  await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM ho_so WHERE id=?', [hsId])[0].n)).toBe(0);
+  expect(Number(q(dbOf(r), 'SELECT COUNT(*) n FROM hoi_thoai')[0].n)).toBeGreaterThan(0);
   expect(r.errors).toEqual([]);
 });

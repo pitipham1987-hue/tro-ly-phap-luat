@@ -33,6 +33,8 @@ export interface KetQuaTuongTu {
 // LEX_REL: điểm BM25 phải đạt tỉ lệ này so với vụ có điểm cao nhất.
 export const NGUONG_TT = { LEX_MIN: 0.3, LEX_REL: 0.35, SEM_MIN: SEM.FOUND - 0.04, LAW_LEX: 0.3, LAW_SEM: SEM.FOUND - 0.02, TOP: 5 };
 
+// Cụm chung của mọi bản án, không giải thích được vì sao hai vụ giống nhau.
+const CUM_CHUNG = new Set(['án lệ', 'lệ số', 'bản án', 'án số', 'tòa án', 'toà án', 'án nhân', 'nhân dân', 'quyết định', 'giám đốc', 'đốc thẩm', 'hội đồng', 'đồng thẩm', 'thẩm phán', 'sơ thẩm', 'phúc thẩm', 'kiểm thử', 'nguyên đơn', 'bị đơn', 'đơn khởi', 'vụ án', 'vụ việc']);
 const STOP = new Set('và của là có các cho được trong với những một này khi thì đã về theo từ như đến tại không bị do nếu hay hoặc mà nào gì sao thế ra vào lại người việc tôi mình họ ông bà anh chị em ấy đó nay năm ngày tháng'.split(' '));
 
 /** Cụm 2 âm tiết (có dấu) của tình huống xuất hiện trong vụ án: để giải thích vì sao gần. */
@@ -41,8 +43,9 @@ export function cumTrung(tinhHuong: string, vuAn: string, max = 4): string[] {
   const src = ' ' + normalize(vuAn).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
   const out: string[] = [];
   for (let i = 0; i + 1 < w.length && out.length < max; i++) {
-    if (STOP.has(w[i]) || STOP.has(w[i + 1])) continue;
+    if (STOP.has(w[i]) || STOP.has(w[i + 1]) || /\d/.test(w[i] + w[i + 1])) continue;
     const bg = `${w[i]} ${w[i + 1]}`;
+    if (CUM_CHUNG.has(bg)) continue;
     if (!out.includes(bg) && src.includes(` ${bg} `)) out.push(bg);
   }
   return out;
@@ -134,8 +137,9 @@ export function findSimilarCases(rt: Retrievers, tinhHuong: string, scope: PhamV
       const daLay = new Set(top.map((v) => v.id));
       const them = all2.filter(([id]) => !daLay.has(id) && okRong(id)).find(([id]) => NGUOC[chinh].includes(chieuKetQua(stripOcrTag(rt.caseRow(id)?.ket_qua || ''))));
       if (them) {
-        const v = make(them[0], them[1]); v.nguoc_chieu = true; v.ngoai_top = true; top.push(v);
-        nguoc = { co: true, ghi_chu: `5 vụ gần nhất cùng chiều "${TEN_CHIEU[chinh]}"; vụ ngược chiều gần nhất được thêm ở cuối để đối chiếu.` };
+        const v = make(them[0], them[1]); v.nguoc_chieu = true; v.ngoai_top = true;
+        nguoc = { co: true, ghi_chu: `${top.length} vụ gần nhất không có vụ nào ngược chiều với "${TEN_CHIEU[chinh]}"; vụ "${v.ten_chieu}" gần nhất được thêm ở cuối để đối chiếu.` };
+        top.push(v);
       } else nguoc.ghi_chu = `Kho không có vụ "${NGUOC[chinh].map((x) => TEN_CHIEU[x]).join(' / ')}" gần với tình huống này.`;
     }
   }
