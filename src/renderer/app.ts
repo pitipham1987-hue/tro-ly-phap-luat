@@ -8,9 +8,9 @@ const api = window.api;
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const $$ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll(s)] as T[];
 
-type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'cite' | 'runs' | 'settings' | 'about';
+type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'cite' | 'similar' | 'docs' | 'hoso' | 'runs' | 'settings' | 'about';
 const state = { view: 'chat' as View, convId: null as number | null, busy: false, theme: 'sang', settings: null as any };
-const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', cite: 'Kiểm tra trích dẫn', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
+const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', cite: 'Kiểm tra trích dẫn', similar: 'Vụ án tương tự theo tình huống', docs: 'Phân tích tài liệu', hoso: 'Hồ sơ vụ việc', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
 const NGUON: Record<string, string> = { anle: 'Án lệ – TANDTC', congbobanan: 'Công bố bản án', vbpl: 'vbpl.vn', vanbanchinhphu: 'vanban.chinhphu.vn', tat_ca: 'Tất cả nguồn' };
 
 const fmtTime = (iso: string) => { if (!iso) return 'chưa có'; const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString('vi-VN', { hour12: false }); };
@@ -75,7 +75,7 @@ function nav(v: View) {
   $('#page-title').textContent = TITLES[v];
   $('#scope-wrap').style.display = v === 'chat' ? '' : 'none';
   closePanel();
-  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, cite: viewCite, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
+  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, cite: viewCite, similar: viewSimilar, docs: viewDocs, hoso: viewHoSo, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
 }
 
 function openPanel(title: string, html: string) { $('#panel-title').textContent = title; $('#panel-body').innerHTML = html; $('#panel').hidden = false; }
@@ -131,7 +131,7 @@ function answerHtml(a: any, id: number | null = null, fb?: any): string {
   const het = a.tat_ca_het_hieu_luc ? '<div class="banner bad" data-het-hieu-luc>⚠️ Mọi điều luật tìm được cho câu hỏi này đều đã hết hiệu lực. Không dùng các điều này làm căn cứ; hãy xem văn bản thay thế trên từng thẻ.</div>' : '';
   const kt = a.kiem_tra ? `<div class="hint kiem-tra" data-kiem-tra="${a.kiem_tra.khop}/${a.kiem_tra.tong}">✔ Đã đối chiếu ${a.kiem_tra.khop}/${a.kiem_tra.tong} trích dẫn với kho dữ liệu.</div>` : '';
   return `${ctx}${het}<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>
-    <div class="sec"><h4>Vụ án tương tự</h4>${vu ? `<div class="cards">${vu}</div>` : '<div class="notfound">Không tìm thấy vụ án phù hợp trong kho dữ liệu với phạm vi đã chọn.</div>'}</div>
+    <div class="sec"><h4>Vụ án tương tự <button class="btn mini" data-sim-from title="Tìm 5 vụ gần nhất theo tình huống, có đếm kết quả và vụ ngược chiều">🔎 5 vụ gần nhất theo tình huống</button></h4>${vu ? `<div class="cards">${vu}</div>` : '<div class="notfound">Không tìm thấy vụ án phù hợp trong kho dữ liệu với phạm vi đã chọn.</div>'}</div>
     <div class="sec"><h4>Kinh nghiệm xử lý</h4>${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>${kt}${actionsHtml(id, fb)}`;
 }
 
@@ -140,6 +140,7 @@ function bindAnswer(root: HTMLElement, a: any, question: string) {
   bindCards(root, a);
   root.querySelectorAll<HTMLElement>('[data-reask]').forEach((b) => b.addEventListener('click', () => ask(b.dataset.reask || '')));
   root.querySelector<HTMLElement>('[data-hoi-rieng]')?.addEventListener('click', () => ask(question, { khongNguCanh: true }));
+  root.querySelector<HTMLElement>('[data-sim-from]')?.addEventListener('click', () => { simPrefill = { text: question, scope: a.pham_vi || 'tat_ca' }; nav('similar'); });
   const bar = root.querySelector<HTMLElement>('.ans-actions'); if (!bar) return;
   const id = Number(bar.dataset.tinNhan); const msg = bar.querySelector('.ans-msg') as HTMLElement;
   const reasons = () => [...bar.querySelectorAll<HTMLElement>('.chip.on')].map((c) => c.dataset.lyDo || '');
@@ -165,13 +166,9 @@ function bindCards(root: HTMLElement, a: any) {
     const i = Number(el.dataset.i);
     if (el.dataset.card === 'luat') {
       const l = a.luat[i];
-      openPanel(l.gan_dung ? 'Điều luật gần đúng' : 'Căn cứ pháp luật', `${l.gan_dung ? '<p class="card w" style="cursor:default">Điều luật gần nhất, chưa đủ căn cứ để trả lời câu hỏi. Chỉ để tự xem thêm.</p>' : ''}<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban)} · Số hiệu ${esc(l.so_hieu)}</div>
-        <p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ''}
-        <h4>Nguyên văn</h4><div class="quote">${esc(l.trich)}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+      openLawPanel({ ...l, so_hieu_van_ban: l.so_hieu, noi_dung: l.trich }, !!l.gan_dung);
     } else if (el.dataset.card === 'vu_an') {
-      const v = a.vu_an[i];
-      openPanel('Vụ án tương tự', `<h3>${esc(v.so_hieu)}</h3><div class="hint">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)} · ${esc(v.toa_an)}${v.nam ? ' · ' + v.nam : ''}</div>${v.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(v.canh_bao_ocr)}</p>` : ''}
-        <h4>Kết quả</h4><div class="quote">${esc(v.ket_qua)}</div><h4>Nguyên văn trích</h4><div class="quote">${esc(v.trich)}</div><h4>Nguồn</h4>${srcLink(v.nguon_url)}`);
+      openCasePanel(a.vu_an[i].id);
     } else {
       const k = a.kinh_nghiem[i]; const v = a.vu_an.find((x: any) => x.id === k.vu_an_id);
       openPanel('Kinh nghiệm xử lý', `<h3>${esc(k.so_hieu)}</h3><div class="hint">${esc(k.phan)}</div>${k.ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(v?.canh_bao_ocr || 'Bản nhận dạng chữ (OCR) từ ảnh quét, có thể sai chính tả.')}</p>` : ''}<h4>Nguyên văn</h4><div class="quote">${esc(k.diem)}</div><h4>Nguồn</h4>${srcLink(v?.nguon_url || '')}`);
@@ -184,7 +181,7 @@ function msgBot(inner: string) { return `<div class="msg bot"><div class="who"><
 
 async function viewChat() {
   const v = $('#view');
-  v.innerHTML = `<div class="chat">${state.convId ? `<div class="conv-bar"><span class="hint">Xuất cả cuộc trò chuyện:</span><button class="btn mini" data-export-conv="docx">⤓ Word</button><button class="btn mini" data-export-conv="pdf">⤓ PDF</button><span class="hint" id="conv-msg" aria-live="polite"></span></div>` : ''}<div class="messages" id="messages"><div class="col" id="col"></div></div>
+  v.innerHTML = `<div class="chat">${state.convId ? convBar() : ''}<div class="messages" id="messages"><div class="col" id="col"></div></div>
     <div class="composer"><div class="box"><textarea id="q" rows="1" placeholder="Nhập câu hỏi về pháp luật, xét xử…" aria-label="Câu hỏi"></textarea><button class="send" id="send" aria-label="Gửi" title="Gửi" disabled>↑</button></div>
     <div class="disclaimer">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</div></div></div>`;
   const col = $('#col');
@@ -216,7 +213,11 @@ async function viewChat() {
   ta.focus();
 }
 
+function convBar() {
+  return `<div class="conv-bar"><span class="hint">Xuất cả cuộc trò chuyện:</span><button class="btn mini" data-export-conv="docx">⤓ Word</button><button class="btn mini" data-export-conv="pdf">⤓ PDF</button><span class="hint" id="conv-msg" aria-live="polite"></span>${pinWidget('hoi_thoai', state.convId!)}</div>`;
+}
 function bindConvExport() {
+  const bar = $('.conv-bar'); if (bar) bindPins(bar);
   $$('[data-export-conv]').forEach((b) => b.addEventListener('click', async () => {
     const m = $('#conv-msg'); m.textContent = 'Đang xuất…';
     const r = await api.exportConversation(state.convId, b.dataset.exportConv);
@@ -245,7 +246,7 @@ async function ask(q: string, opts?: { khongNguCanh?: boolean }) {
     box.innerHTML = answerHtml(p.answer, p.tinNhanId);
     box.dataset.mode = p.answer.found ? 'found' : 'notfound';
     bindAnswer(box, p.answer, q);
-    if (wasNew && !$('.conv-bar')) { $('.chat').insertAdjacentHTML('afterbegin', `<div class="conv-bar"><span class="hint">Xuất cả cuộc trò chuyện:</span><button class="btn mini" data-export-conv="docx">⤓ Word</button><button class="btn mini" data-export-conv="pdf">⤓ PDF</button><span class="hint" id="conv-msg" aria-live="polite"></span></div>`); bindConvExport(); }
+    if (wasNew && !$('.conv-bar')) { $('.chat').insertAdjacentHTML('afterbegin', convBar()); bindConvExport(); }
     loadHistory();
   } catch (e: any) { box.innerHTML = `<div class="notfound err">Lỗi: ${esc(e?.message || e)}</div>`; }
   finally { off1(); state.busy = false; $('#messages').scrollTop = 1e9; }
@@ -310,8 +311,11 @@ async function caseDetail(id: number) {
     <div>Link nguồn</div><div>${srcLink(c.nguon_url)}</div></div>${missing}${ocrNote(c.noi_dung_an_le, c.nhan_dinh, c.ket_qua)}
     ${c.tom_tat ? `<h3>Tóm tắt (nguyên văn)</h3><div class="quote">${esc(c.tom_tat)}</div>` : ''}
     ${c.noi_dung_an_le ? `<h3>Nội dung án lệ (nguyên văn)</h3><div class="quote">${esc(stripOcr(c.noi_dung_an_le))}</div>` : ''}
-    ${c.nhan_dinh ? `<h3>Nhận định của Tòa (nguyên văn)</h3><div class="quote">${esc(stripOcr(c.nhan_dinh))}</div>` : ''}</div>`;
+    ${c.nhan_dinh ? `<h3>Nhận định của Tòa (nguyên văn)</h3><div class="quote">${esc(stripOcr(c.nhan_dinh))}</div>` : ''}
+    <h3>Liên kết</h3><div id="case-links" data-case-links="${c.id}"><div class="hint">Đang tải…</div></div>${pinWidget('vu_an', c.id)}</div>`;
   $('#back').addEventListener('click', () => nav('cases'));
+  bindPins($('#view'));
+  const lk = await api.caseLinks(c.id); $('#case-links').innerHTML = caseLinksHtml(lk); bindLinkClicks($('#case-links'));
 }
 
 const OCR_MARK = '[Bản nhận dạng chữ (OCR) từ ảnh quét';
@@ -340,13 +344,12 @@ async function renderLaws() {
   if (lawAutoTab) { lawAutoTab = false; if (!r.dieu.length && r.vanBan.length) { lawTab = 'vanBan'; $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.t === lawTab)); } }
   if (lawTab === 'dieu') {
     $('#lcount').textContent = `${r.dieu.length} điều luật`;
-    $('#ltable').innerHTML = `<thead><tr><th>Điều</th><th>Văn bản</th><th>Tình trạng hiệu lực</th><th>Nguồn</th></tr></thead><tbody>${r.dieu.map((x: any) => `<tr class="click" data-id="${x.id}">
+    $('#ltable').innerHTML = `<thead><tr><th>Điều</th><th>Văn bản</th><th>Tình trạng hiệu lực</th><th title="Số vụ án trong kho áp dụng hoặc trích dẫn điều này">Vụ án</th><th>Nguồn</th></tr></thead><tbody>${r.dieu.map((x: any) => `<tr class="click" data-id="${x.id}">
       <td><b>${esc(x.dieu)}</b>${x.moi ? '<span class="badge-new">Mới</span>' : ''}<div>${esc(x.tieu_de)}</div></td><td>${esc(x.ten_van_ban || '—')}<div class="hint">${esc(x.so_hieu_van_ban)}</div></td>
-      <td>${hlBadge(x.hieu_luc, x.tinh_trang_hieu_luc)}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="4">Không có điều luật phù hợp.</td></tr>'}</tbody>`;
+      <td>${hlBadge(x.hieu_luc, x.tinh_trang_hieu_luc)}</td><td data-so-vu-an="${x.so_vu_an || 0}">${x.so_vu_an ? `${x.so_vu_an} vụ` : '—'}</td><td>${srcLink(x.nguon_url)}</td></tr>`).join('') || '<tr><td colspan="5">Không có điều luật phù hợp.</td></tr>'}</tbody>`;
     $$('#ltable tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
       if ((e.target as HTMLElement).closest('a.src')) return;
-      const l = await api.getLaw(Number(tr.dataset.id));
-      openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+      openLawPanel(await api.getLaw(Number(tr.dataset.id)));
     }));
   } else {
     $('#lcount').textContent = `${r.vanBan.length} văn bản`;
@@ -376,12 +379,265 @@ async function viewCite() {
         <td>${r.hieu_luc ? hlBadge(r.hieu_luc) : '—'}</td><td>${esc(r.ly_do)}${r.nguon_url ? `<div>${srcLink(r.nguon_url)}</div>` : ''}</td></tr>`).join('')}</tbody></table>` : '';
       $$('#cite-table tr.click').forEach((tr) => tr.addEventListener('click', async (e) => {
         if ((e.target as HTMLElement).closest('a.src,button')) return;
-        const r = rs[Number(tr.dataset.i)]; const l = await api.getLaw(r.id);
-        openPanel('Điều luật', `<h3>${esc(l.dieu)}. ${esc(l.tieu_de)}</h3><div class="hint">${esc(l.ten_van_ban)} · ${esc(l.so_hieu_van_ban)}</div><p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${ocrNote(l.noi_dung)}<div class="quote">${esc(stripOcr(l.noi_dung))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}`);
+        const r = rs[Number(tr.dataset.i)]; openLawPanel(await api.getLaw(r.id));
       }));
     } catch (e: any) { $('#cite-msg').textContent = 'Lỗi: ' + (e?.message || e); }
     finally { ($('#cite-run') as HTMLButtonElement).disabled = false; }
   });
+}
+
+/* ================= Giai đoạn 2 (bản 1.4.0) ================= */
+
+/* ---------- Ghim vào hồ sơ ---------- */
+const TEN_LOAI_MUC: Record<string, string> = { hoi_thoai: 'cuộc trò chuyện', tai_lieu: 'tài liệu', dieu_luat: 'điều luật', vu_an: 'vụ án' };
+function pinWidget(loai: string, refId: number): string {
+  return `<div class="pin" data-pin-loai="${esc(loai)}" data-pin-id="${refId}"><button class="btn mini" data-pin-open title="Ghim ${TEN_LOAI_MUC[loai] || ''} này vào một hồ sơ vụ việc">📌 Ghim vào hồ sơ</button>
+    <span class="pin-menu" hidden><select data-pin-select aria-label="Chọn hồ sơ"></select><input data-pin-new placeholder="Tên hồ sơ mới" aria-label="Tên hồ sơ mới" hidden><button class="btn mini primary" data-pin-save>Ghim</button></span>
+    <span class="hint pin-state" aria-live="polite"></span></div>`;
+}
+function bindPins(root: ParentNode) {
+  root.querySelectorAll<HTMLElement>('.pin').forEach(async (w) => {
+    if (w.dataset.bound) return; w.dataset.bound = '1';
+    const loai = w.dataset.pinLoai!; const refId = Number(w.dataset.pinId);
+    const st = w.querySelector('.pin-state') as HTMLElement; const menu = w.querySelector('.pin-menu') as HTMLElement;
+    const sel = w.querySelector('[data-pin-select]') as HTMLSelectElement; const inp = w.querySelector('[data-pin-new]') as HTMLInputElement;
+    const showOf = async () => { const of = await api.hoSoOf(loai, refId); st.textContent = of.length ? `Đã ghim vào: ${of.map((x: any) => x.ten).join(', ')}` : ''; };
+    showOf();
+    w.querySelector('[data-pin-open]')!.addEventListener('click', async () => {
+      const list = await api.listHoSo();
+      sel.innerHTML = list.map((h: any) => `<option value="${h.id}">${esc(h.ten)}</option>`).join('') + '<option value="__new">＋ Tạo hồ sơ mới…</option>';
+      menu.hidden = !menu.hidden; inp.hidden = sel.value !== '__new'; if (!inp.hidden) inp.focus();
+    });
+    sel.addEventListener('change', () => { inp.hidden = sel.value !== '__new'; if (!inp.hidden) inp.focus(); });
+    w.querySelector('[data-pin-save]')!.addEventListener('click', async () => {
+      let id = Number(sel.value); let ten = sel.selectedOptions[0]?.textContent || '';
+      if (sel.value === '__new') {
+        ten = inp.value.trim(); if (!ten) { st.textContent = 'Hãy nhập tên hồ sơ mới.'; return; }
+        const c = await api.createHoSo(ten); if (!c.ok) { st.textContent = c.error; return; } id = c.id;
+      }
+      const r = await api.addToHoSo(id, loai, refId);
+      if (!r.ok) { st.textContent = r.error; return; }
+      menu.hidden = true; inp.value = '';
+      await showOf(); st.dataset.pinned = String(id);
+      st.textContent = `${r.da_co ? 'Đã có sẵn trong' : 'Đã ghim vào'} «${ten}». ` + st.textContent;
+    });
+  });
+}
+
+/* ---------- Đồ thị pháp lý: thẻ "Liên kết" ---------- */
+const cut = (s: string, n: number) => (s || '').length > n ? s.slice(0, n - 1) + '…' : (s || '');
+function graphSvg(center: string, left: { t: string; s: string }[], right: { t: string; s: string }[]): string {
+  const L = left.slice(0, 6); const R = right.slice(0, 8);
+  const rows = Math.max(L.length, R.length, 1); const H = rows * 36 + 24; const W = 660; const cy = H / 2;
+  const yOf = (i: number, n: number) => (H - (n - 1) * 36) / 2 + i * 36;
+  const node = (x: number, y: number, t: string, s: string, cls: string, anchor = 'middle') => `<g class="gn ${cls}"><rect x="${anchor === 'end' ? x - 190 : anchor === 'start' ? x : x - 80}" y="${y - 14}" width="${anchor === 'middle' ? 160 : 190}" height="28" rx="8"></rect><text x="${anchor === 'end' ? x - 8 : anchor === 'start' ? x + 8 : x}" y="${y + 4}" text-anchor="${anchor}"><title>${esc(t + (s ? ' — ' + s : ''))}</title>${esc(cut(t, anchor === 'middle' ? 22 : 27))}</text></g>`;
+  const lines = [...L.map((_, i) => `<line x1="${W / 2 - 80}" y1="${cy}" x2="210" y2="${yOf(i, L.length)}"></line>`), ...R.map((_, i) => `<line x1="${W / 2 + 80}" y1="${cy}" x2="450" y2="${yOf(i, R.length)}"></line>`)].join('');
+  return `<svg class="graph" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Sơ đồ liên kết">${lines}${L.map((n, i) => node(210, yOf(i, L.length), n.t, n.s, 'vb', 'end')).join('')}${R.map((n, i) => node(450, yOf(i, R.length), n.t, n.s, 'va', 'start')).join('')}${node(W / 2, cy, center, '', 'ct')}</svg>
+    ${left.length > 6 || right.length > 8 ? '<div class="hint">Sơ đồ chỉ vẽ tối đa 6 văn bản và 8 vụ án; danh sách đầy đủ ở dưới.</div>' : ''}`;
+}
+function lawLinksHtml(g: any): string {
+  if (!g.vu_an.length && !g.van_ban.length) return '<div class="notfound" data-lk-empty>Chưa có liên kết trong kho. Liên kết được dựng từ các bản án đã thu thập và câu chữ của văn bản; kho càng nhiều bản án thì càng nhiều liên kết.</div>';
+  const vb = g.van_ban.map((x: any) => `<div class="lk-row" data-lk-vb="${esc(x.so_hieu)}"><span class="pill ${x.loai === 'thay_the' ? 'bad' : 'mid'}">${esc(x.ten_loai)}</span> ${esc(x.ten || 'Văn bản')} số <b>${esc(x.so_hieu)}</b>${x.nhac_dieu ? ' <span class="pill ok" data-nhac-dieu>Nhắc đúng điều này</span>' : ''}
+    ${x.co_trong_kho ? `<button class="btn mini" data-open-vb="${esc(x.so_hieu)}">Mở</button>` : ''}<div class="hint">Căn cứ: ${esc(x.can_cu)}</div></div>`).join('');
+  const va = g.vu_an.map((x: any) => `<div class="lk-row click" data-lk-case="${x.id}" data-lk-loai="${esc(x.loai)}" role="button" tabindex="0"><span class="pill ${x.loai === 'ap_dung' ? 'ok' : 'unk'}">${esc(x.ten_loai)}</span> <b>${esc(x.so_hieu)}</b> · ${esc(x.loai_ban_ghi)}${x.toa_an ? ' · ' + esc(x.toa_an) : ''}${x.nam ? ' · ' + x.nam : ''}${x.ket_qua_nhom ? ` · Kết quả: ${esc(x.ket_qua_nhom)}` : ''}<div class="hint">${esc(cut(x.ten, 140))}</div></div>`).join('');
+  return `${graphSvg(g.dieu || 'Điều luật', g.van_ban.map((x: any) => ({ t: `${x.ten_loai}: ${x.so_hieu}`, s: x.ten })), g.vu_an.map((x: any) => ({ t: x.so_hieu, s: x.ten_loai })))}
+    <h4>Vụ án áp dụng hoặc trích dẫn điều này (${g.vu_an.length})</h4>${va || '<div class="hint">Chưa có vụ án nào trong kho viện dẫn điều này.</div>'}
+    <h4>Văn bản sửa đổi, thay thế (${g.van_ban.length})</h4>${vb || '<div class="hint">Không thấy văn bản sửa đổi hoặc thay thế trong kho.</div>'}
+    <div class="hint">Liên kết suy từ câu chữ trong dữ liệu đã thu thập (phần quyết định, nhận định của bản án; điều "hiệu lực thi hành", tên văn bản sửa đổi). Mỗi dòng ghi rõ căn cứ.</div>`;
+}
+function caseLinksHtml(g: any): string {
+  if (!g.dieu_luat.length && !g.vu_an.length) return '<div class="notfound" data-lk-empty>Chưa có liên kết: điều luật vụ án viện dẫn chưa có trong kho, hoặc không nêu bản án liên quan.</div>';
+  const dl = g.dieu_luat.map((x: any) => `<div class="lk-row click" data-lk-law="${x.id}" role="button" tabindex="0"><span class="pill ${x.loai === 'ap_dung' ? 'ok' : 'unk'}">${esc(x.ten_loai)}</span> <b>${esc(x.dieu)}</b>${x.tieu_de ? '. ' + esc(cut(x.tieu_de, 90)) : ''} — ${esc(x.ten_van_ban || 'Văn bản')} (${esc(x.so_hieu)})</div>`).join('');
+  const va = g.vu_an.map((x: any) => `<div class="lk-row click" data-lk-case="${x.id}" role="button" tabindex="0"><span class="pill mid">${esc(x.ten_loai)}</span> <b>${esc(x.so_hieu)}</b>${x.toa_an ? ' · ' + esc(x.toa_an) : ''}<div class="hint">Căn cứ: ${esc(cut(x.can_cu, 220))}</div></div>`).join('');
+  return `${dl ? `<h4>Điều luật (${g.dieu_luat.length})</h4>${dl}` : ''}${va ? `<h4>Vụ án liên quan (${g.vu_an.length})</h4>${va}` : ''}`;
+}
+function bindLinkClicks(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>('[data-lk-case]').forEach((el) => el.addEventListener('click', () => openCasePanel(Number(el.dataset.lkCase))));
+  root.querySelectorAll<HTMLElement>('[data-lk-law]').forEach((el) => el.addEventListener('click', async () => openLawPanel(await api.getLaw(Number(el.dataset.lkLaw)))));
+}
+function panelTabs(nd: string, lkLabel = 'Liên kết'): string {
+  return `<div class="ptabs" role="tablist"><button data-ptab="nd" class="active" role="tab">Nội dung</button><button data-ptab="lk" role="tab">${lkLabel}</button></div><div data-pane="nd">${nd}</div><div data-pane="lk" hidden><div class="hint">Đang tải…</div></div>`;
+}
+function bindPanelTabs(onLk: () => Promise<string>) {
+  const body = $('#panel-body'); let loaded = false;
+  body.querySelectorAll<HTMLElement>('[data-ptab]').forEach((b) => b.addEventListener('click', async () => {
+    body.querySelectorAll<HTMLElement>('[data-ptab]').forEach((x) => x.classList.toggle('active', x === b));
+    body.querySelectorAll<HTMLElement>('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.ptab; });
+    if (b.dataset.ptab === 'lk' && !loaded) { loaded = true; const p = body.querySelector('[data-pane="lk"]') as HTMLElement; p.innerHTML = await onLk(); bindLinkClicks(p); }
+  }));
+}
+/** Panel điều luật dùng chung (chat, kho điều luật, kiểm tra trích dẫn, đồ thị, hồ sơ): Nội dung | Liên kết. */
+function openLawPanel(l: any, ganDung = false) {
+  if (!l) return;
+  const so = l.so_hieu_van_ban || l.so_hieu;
+  const nd = `${ganDung ? '<p class="card w" style="cursor:default">Điều luật gần nhất, chưa đủ căn cứ để trả lời câu hỏi. Chỉ để tự xem thêm.</p>' : ''}<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban || '')} · Số hiệu ${esc(so)}</div>
+    <p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ocrNote(l.noi_dung || '')}
+    <h4>Nguyên văn</h4><div class="quote">${esc(stripOcr(l.noi_dung || l.trich || ''))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}${l.id ? pinWidget('dieu_luat', l.id) : ''}`;
+  openPanel(ganDung ? 'Điều luật gần đúng' : 'Điều luật', l.id ? panelTabs(nd) : nd);
+  $('#panel-body').dataset.lawId = String(l.id || '');
+  bindPins($('#panel-body'));
+  if (l.id) bindPanelTabs(async () => lawLinksHtml(await api.lawLinks(l.id)));
+}
+/** Panel vụ án dùng chung: Nội dung | Liên kết. */
+async function openCasePanel(id: number) {
+  const c = await api.getCase(id); if (!c) return;
+  const nd = `<h3>${esc(c.so_hieu)}</h3><div class="hint">${c.loai_ban_ghi === 'an_le' ? 'Án lệ' : 'Bản án'} · ${esc(c.loai_an || '')} · ${esc(c.cap_xet_xu || '')} · ${esc(c.toa_an || '')}${c.nam ? ' · ' + c.nam : ''}</div>${ocrNote(c.noi_dung_an_le, c.nhan_dinh, c.ket_qua)}
+    <h4>Kết quả</h4><div class="quote">${esc(stripOcr(c.ket_qua) || 'Chưa bóc tách được')}</div>
+    <h4>Nguyên văn trích</h4><div class="quote">${esc([c.ten, c.tom_tat, c.noi_dung_an_le && 'Nội dung án lệ: ' + stripOcr(c.noi_dung_an_le)].filter(Boolean).join('\n\n'))}</div><h4>Nguồn</h4>${srcLink(c.nguon_url)}${pinWidget('vu_an', c.id)}`;
+  openPanel('Vụ án', panelTabs(nd));
+  $('#panel-body').dataset.caseId = String(c.id);
+  bindPins($('#panel-body'));
+  bindPanelTabs(async () => caseLinksHtml(await api.caseLinks(c.id)));
+}
+
+/* ---------- Vụ án tương tự theo tình huống ---------- */
+let simPrefill: { text: string; scope: string } | null = null;
+const CHIEU_CLS: Record<string, string> = { chap_nhan: 'ok', bac: 'bad', giu_nguyen: 'unk', sua_huy: 'mid', co_toi: 'bad', khong_toi: 'ok', dinh_chi: 'unk', khac: 'unk' };
+function similarHtml(r: any): string {
+  if (!r) return '';
+  const mau = `<div class="banner mau" data-mau>⚠️ ${esc(r.mau.ghi_chu)}</div>`;
+  if (!r.tim_thay) return `${mau}<div class="notfound" data-sim-empty>Không tìm thấy vụ án đủ gần với tình huống trong kho dữ liệu. Có thể mô tả rõ hơn: ai tranh chấp với ai, về việc gì, đã yêu cầu gì.</div>`;
+  const tk = r.thong_ke.map((x: any) => `<span class="pill ${CHIEU_CLS[x.chieu] || 'unk'}" data-tk-chieu="${esc(x.chieu)}" data-tk-n="${x.n}">${esc(x.ten)}: ${x.n}</span>`).join(' ');
+  const cards = r.vu_an.map((v: any, i: number) => `<button class="card sim${v.nguoc_chieu ? ' nguoc' : ''}" data-sim-card="${v.id}" data-i="${i}" data-chieu="${esc(v.chieu)}"${v.nguoc_chieu ? ' data-nguoc="1"' : ''}${v.ngoai_top ? ' data-ngoai-top="1"' : ''}>
+    ${v.nguoc_chieu ? `<div class="near-tag nguoc-tag">${v.ngoai_top ? 'Vụ ngược chiều (thêm để đối chiếu)' : 'Ngược chiều'}</div>` : ''}<div class="t">${esc(v.so_hieu)}</div>
+    <div class="m">${esc(v.loai_ban_ghi)} · ${esc(v.loai_an)} · ${esc(v.cap_xet_xu)}</div><div class="m">${esc(v.toa_an)}${v.nam ? ' · ' + v.nam : ''}</div>
+    <div class="m">Kết quả: <span class="pill ${CHIEU_CLS[v.chieu] || 'unk'}">${esc(v.ten_chieu)}</span></div>
+    <ul class="why">${v.ly_do.map((x: string) => `<li>${esc(x)}</li>`).join('')}</ul></button>`).join('');
+  const dl = r.dieu_luat.length ? `<div class="hint">Điều luật dùng để so: ${r.dieu_luat.map((d: any) => `<a class="lk-law" data-lk-law="${d.id}" role="button" tabindex="0">${esc(d.dieu)} (${esc(d.so_hieu)})</a>`).join(', ')}</div>` : '';
+  return `${mau}<div class="sim-stats" data-thong-ke><b>Kết quả ${Math.min(5, r.vu_an.filter((v: any) => !v.ngoai_top).length)} vụ gần nhất:</b> ${tk}</div>
+    <div class="hint" data-nguoc-note>${esc(r.nguoc_chieu.ghi_chu)}</div><div class="cards">${cards}</div>${dl}
+    <p class="hint">Kết quả của các vụ trước không bảo đảm kết quả vụ của anh/chị; mỗi vụ có tình tiết riêng. Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</p>`;
+}
+function bindSimilar(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>('[data-sim-card]').forEach((el) => el.addEventListener('click', () => openCasePanel(Number(el.dataset.simCard))));
+  bindLinkClicks(root);
+}
+async function viewSimilar() {
+  $('#view').innerHTML = `<div class="page sim-page"><p class="hint">Mô tả sự việc bằng lời của anh/chị: ai, việc gì, đã yêu cầu gì. App tìm 5 vụ án gần nhất trong kho trên máy, đếm kết quả và luôn hiện ít nhất 1 vụ ngược chiều nếu kho có.</p>
+    <textarea id="sim-text" rows="5" placeholder="Ví dụ: Hàng xóm xây tường lấn sang đất nhà tôi khoảng 0,5 m, tôi yêu cầu tháo dỡ nhưng họ không đồng ý…" aria-label="Mô tả tình huống"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin:10px 0"><select id="sim-scope" aria-label="Phạm vi">${LINH_VUC.map((x) => `<option value="${x.id}">${esc(x.ten)}</option>`).join('')}</select>
+    <button class="btn primary" id="sim-run">Tìm vụ án tương tự</button><span class="hint" id="sim-msg" aria-live="polite"></span></div><div id="sim-result"></div></div>`;
+  const run = async () => {
+    const t = ($('#sim-text') as HTMLTextAreaElement).value.trim();
+    if (!t) { $('#sim-msg').textContent = 'Hãy mô tả tình huống.'; return; }
+    $('#sim-msg').textContent = 'Đang tìm…'; ($('#sim-run') as HTMLButtonElement).disabled = true;
+    try { const r = await api.findSimilar(t, ($('#sim-scope') as HTMLSelectElement).value); $('#sim-result').innerHTML = similarHtml(r); $('#sim-result').dataset.done = '1'; bindSimilar($('#sim-result')); $('#sim-msg').textContent = ''; }
+    catch (e: any) { $('#sim-msg').textContent = 'Lỗi: ' + (e?.message || e); }
+    finally { ($('#sim-run') as HTMLButtonElement).disabled = false; }
+  };
+  $('#sim-run').addEventListener('click', run);
+  if (simPrefill) { ($('#sim-text') as HTMLTextAreaElement).value = simPrefill.text; ($('#sim-scope') as HTMLSelectElement).value = simPrefill.scope; simPrefill = null; run(); }
+}
+
+/* ---------- Phân tích tài liệu ---------- */
+const MUC_TD2: Record<string, [string, string]> = { khop: ['Khớp', 'ok'], khong_khop: ['Không khớp nội dung', 'mid'], khong_tim_thay: ['Không tìm thấy', 'bad'] };
+function docResultHtml(d: any): string {
+  const p = d.phan_tich; const tt = p.thong_tin;
+  const info = [['Số hiệu', tt.so_hieu], ['Tòa án', tt.toa_an], ['Ngày', tt.ngay], ['Cấp xét xử', tt.cap_xet_xu], ['Loại án', tt.loai_an]].filter((x) => x[1]);
+  const tom = p.tom_tat.map((s: any) => `<h4>${esc(s.phan)}</h4>${s.cau.map((c: string) => `<div class="quote">${esc(c)}</div>`).join('')}`).join('');
+  const tl = p.dong_thoi_gian.length ? `<table class="grid" id="doc-timeline"><thead><tr><th style="width:110px">Thời điểm</th><th>Sự kiện (câu trong tài liệu)</th></tr></thead><tbody>${p.dong_thoi_gian.map((e: any) => `<tr data-ngay="${esc(e.ngay)}"><td>${esc(e.hien_thi)}</td><td>${esc(e.su_kien)}</td></tr>`).join('')}</tbody></table>${p.tong_su_kien > p.dong_thoi_gian.length ? `<div class="hint">Hiện ${p.dong_thoi_gian.length}/${p.tong_su_kien} mốc thời gian.</div>` : ''}` : '<div class="hint" id="doc-timeline-empty">Không thấy ngày tháng nào trong tài liệu.</div>';
+  const td = p.trich_dan.length ? `<table class="grid" id="doc-cite"><thead><tr><th>Trích dẫn</th><th>Kết quả</th><th>Hiệu lực</th><th>Giải thích</th></tr></thead><tbody>${p.trich_dan.map((r: any) => `<tr data-muc="${esc(r.muc)}" ${r.id && r.loai === 'dieu_luat' ? `class="click" data-lk-law="${r.id}"` : r.id && r.loai === 'vu_an' ? `class="click" data-lk-case="${r.id}"` : ''}>
+    <td><b>${esc(r.trich_dan)}</b>${r.ten ? `<div class="hint">${esc(r.ten)}${r.so_hieu ? ' · ' + esc(r.so_hieu) : ''}</div>` : ''}</td><td><span class="pill ${MUC_TD2[r.muc][1]}">${MUC_TD2[r.muc][0]}</span></td><td>${r.hieu_luc ? hlBadge(r.hieu_luc) : '—'}</td><td>${esc(r.ly_do)}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">Không thấy cụm trích dẫn điều luật hoặc bản án nào.</div>';
+  return `<div class="doc-result" data-doc-id="${d.id}"><h3>${esc(d.ten_tep)}</h3><div class="hint">${esc(String(d.loai).toUpperCase())}${d.ocr ? ' · chữ nhận dạng từ ảnh quét (OCR)' : ''} · ${p.so_ky_tu.toLocaleString('vi-VN')} ký tự · lưu trên máy này, không gửi đi đâu</div>
+    ${p.canh_bao.map((w: string) => `<p class="card w" style="cursor:default" data-canh-bao>⚠️ ${esc(w)}</p>`).join('')}${pinWidget('tai_lieu', d.id)}
+    ${info.length ? `<div class="meta">${info.map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('')}</div>` : ''}
+    <div class="sec" data-doc-sec="tom_tat"><h3>Tóm tắt</h3><div class="hint">Các câu trích nguyên văn từ tài liệu, chọn tự động theo từng phần.</div>${tom || '<div class="hint">Không chọn được câu tóm tắt.</div>'}</div>
+    <div class="sec" data-doc-sec="dong_thoi_gian"><h3>Dòng thời gian</h3>${tl}</div>
+    <div class="sec" data-doc-sec="trich_dan"><h3>Điều luật và bản án được trích dẫn</h3>${td}</div>
+    <div class="sec" data-doc-sec="vu_an"><h3>Vụ án tương tự trong kho</h3><div id="doc-similar">${similarHtml(p.vu_an_tuong_tu)}</div></div>
+    <p class="hint">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</p></div>`;
+}
+let docOpenId: number | null = null;
+async function viewDocs() {
+  $('#view').innerHTML = `<div class="page docs-page"><div class="drop" id="drop" tabindex="0" role="button" aria-label="Kéo thả hoặc chọn tài liệu">
+      <div style="font-size:28px">📄</div><div><b>Kéo thả bản án, quyết định hoặc đơn vào đây</b></div><div class="hint">PDF (kể cả ảnh quét), Word .docx hoặc .txt, tối đa 30 MB. Tài liệu được xử lý và lưu trên máy này, không gửi đi đâu.</div>
+      <div style="margin-top:8px"><button class="btn primary" id="doc-choose">Chọn tệp…</button><input type="file" id="doc-file" accept=".pdf,.docx,.txt" hidden></div></div>
+    <div class="hint" id="doc-msg" aria-live="polite"></div><div id="doc-result"></div><h3>Tài liệu đã phân tích</h3><div id="doc-list"></div></div>`;
+  const show = (d: any) => { $('#doc-result').innerHTML = docResultHtml(d); bindPins($('#doc-result')); bindSimilar($('#doc-result')); };
+  const handle = async (f: File) => {
+    $('#doc-msg').textContent = `Đang đọc và phân tích ${f.name}… (PDF ảnh quét cần nhận dạng chữ, có thể mất vài phút)`; $('#doc-msg').dataset.state = 'busy';
+    try {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      const r = await api.analyzeDocument(f.name, buf);
+      if (!r.ok) { $('#doc-msg').textContent = r.error; $('#doc-msg').dataset.state = 'error'; return; }
+      $('#doc-msg').textContent = 'Đã phân tích xong.'; $('#doc-msg').dataset.state = 'done'; show(r); listDocs();
+    } catch (e: any) { $('#doc-msg').textContent = 'Lỗi: ' + (e?.message || e); $('#doc-msg').dataset.state = 'error'; }
+  };
+  const drop = $('#drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer?.files?.[0]; if (f) handle(f); });
+  $('#doc-choose').addEventListener('click', (e) => { e.stopPropagation(); ($('#doc-file') as HTMLInputElement).click(); });
+  $('#doc-file').addEventListener('change', () => { const f = ($('#doc-file') as HTMLInputElement).files?.[0]; if (f) handle(f); ($('#doc-file') as HTMLInputElement).value = ''; });
+  const listDocs = async () => {
+    const ls = await api.listDocuments();
+    $('#doc-list').innerHTML = ls.length ? `<table class="grid"><tbody>${ls.map((x: any) => `<tr data-doc-row="${x.id}"><td><b>${esc(x.ten_tep)}</b><div class="hint">${esc(String(x.loai).toUpperCase())}${x.ocr ? ' · OCR' : ''} · ${fmtTime(x.tao_luc)}</div></td>
+      <td style="width:170px;text-align:right"><button class="btn mini" data-doc-open="${x.id}">Mở</button> <button class="btn mini" data-doc-del="${x.id}">Xóa</button></td></tr>`).join('')}</tbody></table>` : '<div class="hint">Chưa có tài liệu nào.</div>';
+    $$('[data-doc-open]').forEach((b) => b.addEventListener('click', async () => show(await api.getDocument(Number(b.dataset.docOpen)))));
+    $$('[data-doc-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Bấm lần nữa để xóa'; return; }
+      await api.deleteDocument(Number(b.dataset.docDel)); if ($('.doc-result')?.dataset.docId === b.dataset.docDel) $('#doc-result').innerHTML = ''; listDocs();
+    }));
+  };
+  await listDocs();
+  if (docOpenId) { const id = docOpenId; docOpenId = null; const d = await api.getDocument(id); if (d) show(d); }
+}
+
+/* ---------- Hồ sơ vụ việc ---------- */
+let hoSoOpenId: number | null = null;
+async function viewHoSo(): Promise<void> {
+  if (hoSoOpenId) return hoSoDetail(hoSoOpenId);
+  const ls = await api.listHoSo();
+  $('#view').innerHTML = `<div class="page"><p class="hint">Mỗi hồ sơ gom các cuộc trò chuyện, tài liệu đã nạp, ghi chú, điều luật và vụ án đã ghim của một vụ việc. Ghim bằng nút 📌 trên điều luật, vụ án, tài liệu hoặc cuộc trò chuyện. Dữ liệu chỉ lưu trên máy này.</p>
+    <div class="filters"><input id="hs-new-name" placeholder="Tên hồ sơ mới, ví dụ: Tranh chấp ranh giới với nhà bên" aria-label="Tên hồ sơ mới" style="flex:1"><button class="btn primary" id="hs-create">＋ Tạo hồ sơ</button></div><div class="hint" id="hs-msg"></div>
+    <table class="grid" id="hs-list"><thead><tr><th>Hồ sơ</th><th>Số mục</th><th>Cập nhật</th></tr></thead><tbody>${ls.map((h: any) => `<tr class="click" data-hs-id="${h.id}"><td><b>${esc(h.ten)}</b>${h.mo_ta ? `<div class="hint">${esc(cut(h.mo_ta, 120))}</div>` : ''}</td><td>${h.so_muc}</td><td>${fmtTime(h.cap_nhat_luc)}</td></tr>`).join('') || '<tr><td colspan="3">Chưa có hồ sơ nào.</td></tr>'}</tbody></table></div>`;
+  $('#hs-create').addEventListener('click', async () => {
+    const r = await api.createHoSo(($('#hs-new-name') as HTMLInputElement).value);
+    if (!r.ok) { $('#hs-msg').textContent = r.error; return; }
+    hoSoDetail(r.id);
+  });
+  $$('[data-hs-id]').forEach((tr) => tr.addEventListener('click', () => hoSoDetail(Number(tr.dataset.hsId))));
+}
+async function hoSoDetail(id: number): Promise<void> {
+  hoSoOpenId = null;
+  const h = await api.getHoSo(id); if (!h) return viewHoSo();
+  const m = h.muc;
+  const rm = (x: any) => `<button class="btn mini" data-hs-rm="${x.muc_id}" title="Bỏ khỏi hồ sơ (không xóa bản ghi gốc)">Bỏ</button>`;
+  const sec = (key: string, title: string, rows: string, empty: string) => `<div class="sec hs-sec" data-hs-sec="${key}"><h3>${title}</h3>${rows || `<div class="hint">${empty}</div>`}</div>`;
+  $('#view').innerHTML = `<div class="page hoso" data-hs-detail="${h.id}"><button class="btn" id="hs-back">← Danh sách hồ sơ</button>
+    <h2 style="margin:14px 0 4px" id="hs-title">${esc(h.ten)}</h2>${h.mo_ta ? `<div class="hint">${esc(h.mo_ta)}</div>` : ''}
+    <div class="filters" style="margin-top:10px"><button class="btn mini" id="hs-rename">Đổi tên</button><button class="btn mini" data-hs-export="docx">⤓ Xuất Word</button><button class="btn mini" data-hs-export="pdf">⤓ Xuất PDF</button><button class="btn mini" id="hs-del">Xóa hồ sơ</button><span class="hint" id="hs-msg" aria-live="polite"></span></div>
+    ${sec('ghi_chu', `Ghi chú (${m.ghi_chu.length})`, m.ghi_chu.map((g: any) => `<div class="lk-row" data-hs-note="${g.muc_id}"><div class="note-text">${esc(g.noi_dung)}</div><div class="hint">${fmtTime(g.cap_nhat_luc)} <button class="btn mini" data-hs-edit="${g.muc_id}">Sửa</button> ${rm(g)}</div></div>`).join(''), 'Chưa có ghi chú.')}
+    <div class="note-add"><textarea id="hs-note" rows="3" placeholder="Thêm ghi chú: tình tiết, việc cần làm, mốc thời hạn…" aria-label="Ghi chú mới"></textarea><button class="btn primary" id="hs-note-add">Thêm ghi chú</button></div>
+    ${sec('dieu_luat', `Điều luật đã ghim (${m.dieu_luat.length})`, m.dieu_luat.map((x: any) => `<div class="lk-row"><span ${x.mat ? '' : `class="click" data-lk-law="${x.ref_id}" role="button" tabindex="0"`}><b>${esc(x.dieu)}</b>${x.tieu_de ? '. ' + esc(cut(x.tieu_de, 90)) : ''}${x.so_hieu ? ` — ${esc(x.ten_van_ban || 'Văn bản')} (${esc(x.so_hieu)})` : ''}</span> ${rm(x)}</div>`).join(''), 'Chưa ghim điều luật nào. Mở một điều luật và bấm 📌.')}
+    ${sec('vu_an', `Vụ án đã ghim (${m.vu_an.length})`, m.vu_an.map((x: any) => `<div class="lk-row"><span ${x.mat ? '' : `class="click" data-lk-case="${x.ref_id}" role="button" tabindex="0"`}><b>${esc(x.so_hieu)}</b>${x.toa_an ? ' · ' + esc(x.toa_an) : ''}${x.nam ? ' · ' + x.nam : ''}</span> ${rm(x)}</div>`).join(''), 'Chưa ghim vụ án nào.')}
+    ${sec('tai_lieu', `Tài liệu (${m.tai_lieu.length})`, m.tai_lieu.map((x: any) => `<div class="lk-row"><span ${x.mat ? '' : `class="click" data-hs-doc="${x.ref_id}" role="button" tabindex="0"`}><b>${esc(x.ten_tep)}</b>${x.loai ? ` · ${esc(String(x.loai).toUpperCase())}` : ''}${x.ocr ? ' · OCR' : ''}</span> ${rm(x)}</div>`).join(''), 'Chưa có tài liệu. Phân tích một tài liệu rồi bấm 📌.')}
+    ${sec('hoi_thoai', `Cuộc trò chuyện (${m.hoi_thoai.length})`, m.hoi_thoai.map((x: any) => `<div class="lk-row"><span ${x.mat ? '' : `class="click" data-hs-conv="${x.ref_id}" role="button" tabindex="0"`}><b>${esc(x.tieu_de)}</b>${x.so_cau ? ` · ${x.so_cau} câu hỏi` : ''}</span> ${rm(x)}</div>`).join(''), 'Chưa có cuộc trò chuyện. Trong màn chat, bấm 📌 ở thanh trên cùng.')}
+    <p class="hint">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</p></div>`;
+  const v = $('#view'); const msg = $('#hs-msg');
+  $('#hs-back').addEventListener('click', () => viewHoSo());
+  bindLinkClicks(v);
+  $$('[data-hs-doc]').forEach((el) => el.addEventListener('click', () => { docOpenId = Number(el.dataset.hsDoc); nav('docs'); }));
+  $$('[data-hs-conv]').forEach((el) => el.addEventListener('click', () => { state.convId = Number(el.dataset.hsConv); loadHistory(); nav('chat'); }));
+  $$('[data-hs-rm]').forEach((b) => b.addEventListener('click', async () => { await api.removeFromHoSo(Number(b.dataset.hsRm)); hoSoDetail(id); }));
+  $('#hs-note-add').addEventListener('click', async () => { const t = ($('#hs-note') as HTMLTextAreaElement).value; const r = await api.addToHoSo(id, 'ghi_chu', null, t); if (!r.ok) { msg.textContent = r.error; return; } hoSoDetail(id); });
+  $$('[data-hs-edit]').forEach((b) => b.addEventListener('click', () => {
+    const row = b.closest('[data-hs-note]') as HTMLElement; const cur = (row.querySelector('.note-text') as HTMLElement).textContent || '';
+    row.innerHTML = `<textarea rows="3" data-hs-edit-text style="width:100%">${esc(cur)}</textarea><button class="btn mini primary" data-hs-edit-save>Lưu</button>`;
+    row.querySelector('[data-hs-edit-save]')!.addEventListener('click', async () => { const r = await api.updateNote(Number(b.dataset.hsEdit), (row.querySelector('textarea') as HTMLTextAreaElement).value); if (!r.ok) { msg.textContent = r.error; return; } hoSoDetail(id); });
+  }));
+  $('#hs-rename').addEventListener('click', () => {
+    const t = $('#hs-title'); t.innerHTML = `<input id="hs-name-input" value="${esc(h.ten)}" aria-label="Tên hồ sơ"> <button class="btn mini primary" id="hs-name-save">Lưu tên</button>`;
+    $('#hs-name-save').addEventListener('click', async () => { const r = await api.renameHoSo(id, ($('#hs-name-input') as HTMLInputElement).value); if (!r.ok) { msg.textContent = r.error; return; } hoSoDetail(id); });
+  });
+  $('#hs-del').addEventListener('click', async () => {
+    const b = $('#hs-del'); if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Bấm lần nữa để xóa hồ sơ (không xóa hội thoại, tài liệu gốc)'; return; }
+    await api.deleteHoSo(id); viewHoSo();
+  });
+  $$('[data-hs-export]').forEach((b) => b.addEventListener('click', async () => {
+    msg.textContent = 'Đang xuất…'; const r = await api.exportHoSo(id, b.dataset.hsExport);
+    msg.textContent = r.ok ? `Đã lưu: ${r.file}` : r.canceled ? '' : (r.error || 'Không xuất được tệp.'); if (r.ok) msg.dataset.file = r.file;
+  }));
 }
 
 /* ---------- Trạng thái thu thập ---------- */

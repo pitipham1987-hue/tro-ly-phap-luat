@@ -7,10 +7,11 @@ import { tenPhamVi } from '../shared/scope';
 export const DISCLAIMER = 'Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.';
 
 export interface ExportItem { cau_hoi: string; tra_loi: AgentAnswer | null; noi_dung?: string }
-export interface ExportDoc { tieu_de: string; ngay_du_lieu: string; ngay_xuat: string; phien_ban: string; items: ExportItem[] }
+export interface ExportDoc { tieu_de: string; ngay_du_lieu: string; ngay_xuat: string; phien_ban: string; items: ExportItem[]; /** Phần đầu tùy chọn (bản 1.4.0: hồ sơ vụ việc). */ mo_dau?: ExportBlock[] }
 
 /* ---------------- Dựng nội dung chung (khối) ---------------- */
-type Block = { k: 'h1' | 'h2' | 'h3' | 'p' | 'li' | 'note' | 'quote'; t: string } | { k: 'table'; head: string[]; rows: { cells: string[]; link?: string }[] };
+export type ExportBlock = { k: 'h1' | 'h2' | 'h3' | 'p' | 'li' | 'note' | 'quote'; t: string } | { k: 'table'; head: string[]; rows: { cells: string[]; link?: string }[] };
+type Block = ExportBlock;
 
 function fmtDate(iso: string) { const d = new Date(iso); return isNaN(+d) ? (iso || 'chưa rõ') : d.toLocaleString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' }); }
 
@@ -19,6 +20,7 @@ export function blocksOf(doc: ExportDoc): Block[] {
   b.push({ k: 'h1', t: doc.tieu_de });
   b.push({ k: 'p', t: `Ngày xuất: ${fmtDate(doc.ngay_xuat)} · Dữ liệu cập nhật lần cuối: ${fmtDate(doc.ngay_du_lieu)} · Phiên bản ứng dụng ${doc.phien_ban}` });
   b.push({ k: 'note', t: DISCLAIMER });
+  if (doc.mo_dau?.length) { b.push(...doc.mo_dau); if (doc.items.length) b.push({ k: 'h2', t: 'Các cuộc trò chuyện trong hồ sơ' }); }
   doc.items.forEach((it, i) => {
     b.push({ k: 'h2', t: `${doc.items.length > 1 ? `Câu hỏi ${i + 1}: ` : 'Câu hỏi: '}${it.cau_hoi}` });
     const a = it.tra_loi;

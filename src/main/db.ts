@@ -39,10 +39,22 @@ CREATE TABLE IF NOT EXISTS phan_hoi (
 CREATE TABLE IF NOT EXISTS anh_xa_luat (luat_chuan TEXT PRIMARY KEY, ten_trich_dan TEXT, so_hieu_van_ban TEXT);
 CREATE TABLE IF NOT EXISTS vec_dieu_luat (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);
 CREATE TABLE IF NOT EXISTS vec_vu_an (ref_id INTEGER PRIMARY KEY, hash TEXT, v BLOB);
+CREATE TABLE IF NOT EXISTS lien_ket (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tu_loai TEXT NOT NULL, tu TEXT NOT NULL, den_loai TEXT NOT NULL, den TEXT NOT NULL, loai TEXT NOT NULL,
+  can_cu TEXT DEFAULT '', nguon_du_lieu TEXT NOT NULL, tao_luc TEXT);
+CREATE INDEX IF NOT EXISTS ix_lien_ket_den ON lien_ket(den_loai, den);
+CREATE INDEX IF NOT EXISTS ix_lien_ket_tu ON lien_ket(tu_loai, tu);
+CREATE TABLE IF NOT EXISTS tai_lieu (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ten_tep TEXT, loai TEXT, kich_thuoc INTEGER, sha256 TEXT, ocr INTEGER DEFAULT 0, so_trang INTEGER,
+  noi_dung TEXT, phan_tich TEXT, tao_luc TEXT);
+CREATE TABLE IF NOT EXISTS ho_so (id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT NOT NULL, mo_ta TEXT DEFAULT '', tao_luc TEXT, cap_nhat_luc TEXT);
+CREATE TABLE IF NOT EXISTS ho_so_muc (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ho_so_id INTEGER NOT NULL, loai TEXT NOT NULL, ref_id INTEGER, noi_dung TEXT DEFAULT '', tao_luc TEXT, cap_nhat_luc TEXT);
+CREATE INDEX IF NOT EXISTS ix_ho_so_muc ON ho_so_muc(ho_so_id);
 `;
 
 /** Bảng dữ liệu thu thập (không phải dữ liệu riêng của người dùng như hội thoại, cài đặt). */
-export const DATA_TABLES = ['vu_an', 'van_ban', 'dieu_luat', 'anh_xa_luat', 'vec_dieu_luat', 'vec_vu_an'];
+export const DATA_TABLES = ['vu_an', 'van_ban', 'dieu_luat', 'anh_xa_luat', 'vec_dieu_luat', 'vec_vu_an', 'lien_ket'];
 
 export type Row = Record<string, any>;
 export type UpsertResult = 'moi' | 'cap_nhat' | 'khong_doi';

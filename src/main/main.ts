@@ -16,6 +16,10 @@ import { PHAM_VI_IDS } from '../shared/scope';
 import { contextualize } from '../agent/context';
 import { checkCitations, verifyAnswerCitations } from '../agent/citecheck';
 import { buildDocx, buildHtml, safeFileName, type ExportDoc } from './export';
+import { findSimilarCases } from '../agent/similar';
+import { analyzeText, readDocument, MAX_BYTES } from '../agent/docanalysis';
+import * as HS from './hoso';
+import crypto from 'node:crypto';
 import { Db } from './db';
 import { Logger } from './logger';
 import * as Q from './queries';
@@ -199,7 +203,49 @@ function ipc() {
     const r = Q.listLaws(db, q);
     for (const d of r.dieu as any[]) d.hieu_luc = rt.validity.the(d.so_hieu_van_ban, d.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : d.tinh_trang_hieu_luc);
     for (const v of r.vanBan as any[]) v.hieu_luc = rt.validity.the(v.so_hieu, v.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : v.tinh_trang_hieu_luc);
+    for (const d of r.dieu as any[]) d.so_vu_an = rt.graph.soVuAn(Number(d.id));
     return r;
+  });
+  /* Đồ thị pháp lý cục bộ (bản 1.4.0) */
+  h('graph:law', (id) => ({ ...rt.graph.cuaDieu(Number(id)), ho_so: HS.hoSoChua(db, 'dieu_luat', Number(id)) }));
+  h('graph:case', (id) => ({ ...rt.graph.cuaVuAn(Number(id)), ho_so: HS.hoSoChua(db, 'vu_an', Number(id)) }));
+  h('graph:stats', () => rt.graph.thongKe());
+  /* Vụ án tương tự theo tình huống */
+  h('similar:find', async (text: string, scope: PhamVi) => {
+    const t = String(text || '').trim().slice(0, 6000);
+    if (!t) return null;
+    const sc: PhamVi = PHAM_VI_IDS.includes(scope) ? scope : 'tat_ca';
+    let qv: Float32Array | null = null;
+    try { const emb = await embedder(); if (emb && rt.hasVectors) qv = (await emb.embed([t.slice(0, 1500)], 'query'))[0]; } catch { qv = null; }
+    return findSimilarCases(rt, t, sc, { qv });
+  });
+  /* Phân tích tài liệu của người dùng: tài liệu ở lại trên máy */
+  h('doc:analyze', async (name: string, bytes: Uint8Array) => analyzeFile(String(name || 'tai-lieu'), bytes));
+  h('doc:pick', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Chọn tài liệu', properties: ['openFile'], filters: [{ name: 'PDF, Word', extensions: ['pdf', 'docx', 'txt'] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+    const f = r.filePaths[0];
+    if (fs.statSync(f).size > MAX_BYTES) return { ok: false, error: `Tệp lớn hơn ${MAX_BYTES / 1048576} MB.` };
+    return analyzeFile(path.basename(f), fs.readFileSync(f));
+  });
+  h('doc:list', () => db.all('SELECT id, ten_tep, loai, kich_thuoc, ocr, tao_luc FROM tai_lieu ORDER BY id DESC LIMIT 200'));
+  h('doc:get', (id) => { const r = db.get('SELECT id, ten_tep, loai, kich_thuoc, ocr, tao_luc, phan_tich FROM tai_lieu WHERE id=?', [Number(id)]); if (!r) return null; return { ...r, phan_tich: JSON.parse(r.phan_tich || 'null'), ho_so: HS.hoSoChua(db, 'tai_lieu', Number(id)) }; });
+  h('doc:delete', (id) => { db.run('DELETE FROM tai_lieu WHERE id=?', [Number(id)]); db.run("DELETE FROM ho_so_muc WHERE loai='tai_lieu' AND ref_id=?", [Number(id)]); return true; });
+  /* Hồ sơ vụ việc */
+  const safe = (fn: () => any) => { try { return { ok: true, ...(fn() || {}) }; } catch (e: any) { return { ok: false, error: String(e?.message || e) }; } };
+  h('hoso:list', () => HS.listHoSo(db));
+  h('hoso:create', (ten: string, moTa?: string) => safe(() => ({ id: HS.createHoSo(db, ten, moTa) })));
+  h('hoso:get', (id) => HS.getHoSo(db, Number(id)));
+  h('hoso:rename', (id, ten: string, moTa?: string) => safe(() => HS.renameHoSo(db, Number(id), ten, moTa)));
+  h('hoso:delete', (id) => safe(() => HS.deleteHoSo(db, Number(id))));
+  h('hoso:add', (id, loai: HS.LoaiMuc, refId: number | null, noiDung?: string) => safe(() => HS.addMuc(db, Number(id), loai, refId == null ? null : Number(refId), noiDung || '')));
+  h('hoso:remove', (mucId) => safe(() => HS.removeMuc(db, Number(mucId))));
+  h('hoso:note', (mucId, noiDung: string) => safe(() => HS.updateGhiChu(db, Number(mucId), noiDung)));
+  h('hoso:of', (loai: HS.LoaiMuc, refId) => HS.hoSoChua(db, loai, Number(refId)));
+  h('hoso:export', async (id, format: 'docx' | 'pdf') => {
+    const d = HS.hoSoExport(db, Number(id));
+    if (!d) return { ok: false, error: 'Không tìm thấy hồ sơ.' };
+    return exportDoc(d, d.tieu_de.replace(/^Hồ sơ vụ việc — /, 'ho-so-'), format);
   });
   h('laws:get', (id) => { const l = Q.lawDetail(db, Number(id)) as any; if (l) l.hieu_luc = rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc === 'Chưa xác định' ? '' : l.tinh_trang_hieu_luc); return l; });
   h('runs:get', () => ({ ...Q.runs(db), running: !!ingesting }));
@@ -316,7 +362,31 @@ async function saveFile(name: string, data: Buffer, filters: Electron.FileFilter
   } catch (e: any) { return { ok: false, error: 'Không lưu được tệp: ' + (e?.message || e) }; }
 }
 
-async function exportDoc(base: Pick<ExportDoc, 'tieu_de' | 'items'>, nameHint: string, format: 'docx' | 'pdf') {
+/** Bóc chữ, phân tích và lưu tài liệu vào CSDL trên máy. */
+async function analyzeFile(name: string, bytes: Uint8Array) {
+  try {
+    const buf = Buffer.from(bytes || []);
+    const holder: { e: ReturnType<typeof createOcr> | null } = { e: null };
+    const ocrFn = async (b: Uint8Array, label?: string) => {
+      const langDir = findOcrLangDir([path.join(process.resourcesPath || '', 'ocr'), path.join(app.getAppPath(), 'resources', 'ocr')]);
+      if (!langDir) throw new Error('PDF là ảnh quét và máy chưa có dữ liệu nhận dạng chữ (OCR).');
+      holder.e ??= createOcr({ langDir, log: (m) => log.info(m) });
+      return holder.e.ocr(b, label);
+    };
+    let doc;
+    try { doc = await readDocument(name, buf, ocrFn); } finally { await holder.e?.close(); }
+    const emb = await embedder().catch(() => null);
+    const pt = await analyzeText(doc.text, { db, rt, embed: emb ? (xs) => emb.embed(xs, 'query') : null }, doc.ocr);
+    const now = new Date().toISOString();
+    db.run('INSERT INTO tai_lieu (ten_tep, loai, kich_thuoc, sha256, ocr, so_trang, noi_dung, phan_tich, tao_luc) VALUES (?,?,?,?,?,?,?,?,?)',
+      [name.slice(0, 200), doc.loai, buf.length, crypto.createHash('sha256').update(buf).digest('hex'), doc.ocr ? 1 : 0, null, doc.text.slice(0, 2_000_000), JSON.stringify(pt), now]);
+    const id = db.lastId();
+    log.info(`Đã phân tích tài liệu (${doc.loai}, ${buf.length} byte${doc.ocr ? ', OCR' : ''})`);
+    return { ok: true, id, ten_tep: name, loai: doc.loai, ocr: doc.ocr, phan_tich: pt };
+  } catch (e: any) { return { ok: false, error: String(e?.message || e) }; }
+}
+
+async function exportDoc(base: Pick<ExportDoc, 'tieu_de' | 'items' | 'mo_dau'>, nameHint: string, format: 'docx' | 'pdf') {
   const doc: ExportDoc = { ...base, ngay_du_lieu: db.meta('cap_nhat_lan_cuoi') || db.meta('seed_tao_luc') || '', ngay_xuat: new Date().toISOString(), phien_ban: app.getVersion() };
   const name = `${safeFileName(nameHint)}.${format === 'pdf' ? 'pdf' : 'docx'}`;
   if (format !== 'pdf') return saveFile(name, buildDocx(doc), [{ name: 'Word', extensions: ['docx'] }]);

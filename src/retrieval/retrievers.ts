@@ -8,6 +8,7 @@ import { queryVariants } from './query';
 import { dot, fromBlob } from './embed';
 import { ValidityIndex } from './validity';
 import { caseInScope, lawInScope } from '../shared/scope';
+import { LegalGraph, buildEdges, saveEdges, type Canh } from './graph';
 
 export interface LawRow extends Row { id: number; so_hieu_van_ban: string; dieu: string; khoan: string; tieu_de: string; noi_dung: string; nguon_url: string; ten_van_ban: string; tinh_trang_hieu_luc: string }
 export interface CaseRow extends Row { id: number; so_hieu: string; loai_ban_ghi: string; ten: string; loai_an: string; nhom: string; cap_xet_xu: string; toa_an: string; nam: number | null; ket_qua: string; tom_tat: string; noi_dung_an_le: string; nhan_dinh: string; dieu_luat_trich: string; nguon_url: string }
@@ -29,6 +30,8 @@ export class Retrievers {
   private caseById = new Map<number, CaseRow>();
   /** Thẻ hiệu lực: tình trạng + văn bản thay thế / sửa đổi (tính lại mỗi lần xây chỉ mục). */
   validity = new ValidityIndex([], []);
+  /** Đồ thị pháp lý cục bộ (bản 1.4.0): vụ án - điều luật - văn bản. */
+  graph = new LegalGraph([], new Map(), new Map(), new Map());
   constructor(private db: Db) { this.rebuild(); }
 
   rebuild() {
@@ -48,6 +51,13 @@ export class Retrievers {
       this.cases.add(r, [{ text: r.ten, weight: 3 }, { text: r.tom_tat, weight: 2 }, { text: stripOcrTag(r.noi_dung_an_le), weight: 2 }, { text: stripOcrTag(r.nhan_dinh), weight: 1 }, { text: r.loai_an, weight: 1 }]);
     }
     this.cases.finish();
+    const vbRows = this.db.all('SELECT so_hieu, ten, tinh_trang_hieu_luc FROM van_ban');
+    const vbMap = new Map<string, Row>();
+    for (const v of vbRows) { const k = normSoHieu(v.so_hieu).toLowerCase(); if (!vbMap.has(k) || (!vbMap.get(k)!.tinh_trang_hieu_luc && v.tinh_trang_hieu_luc)) vbMap.set(k, v); }
+    const edges = buildEdges(this.db, lawRows, caseRows, this.validity.lienKet);
+    saveEdges(this.db, edges);
+    const vbpl = this.db.all("SELECT tu_loai, tu, den_loai, den, loai, can_cu, nguon_du_lieu FROM lien_ket WHERE nguon_du_lieu='vbpl'") as Canh[];
+    this.graph = new LegalGraph([...edges, ...vbpl], this.lawByIdMap, this.caseById, vbMap);
     this.builtAt = new Date().toISOString();
     this.db.setMeta('chi_muc_cap_nhat_luc', this.builtAt);
     this.db.setMeta('chi_muc_can_xay_lai', '0');
@@ -93,6 +103,8 @@ export class Retrievers {
   }
 
   lawById(id: number) { return this.lawByIdMap.get(id); }
+  caseRow(id: number) { return this.caseById.get(id); }
+  allCases(): CaseRow[] { return [...this.caseById.values()]; }
 
   get hasVectors() { return this.lawVec.size > 0; }
 
