@@ -3,7 +3,8 @@
 import type { Db } from '../main/db';
 import type { NguonId, RunStat } from '../shared/types';
 import { BlockedError, OfflineError, PoliteFetcher } from './http';
-import type { Adapter, IngestContext } from './types';
+import type { Adapter, IngestContext, OldTarget } from './types';
+import { key as vkey, lienKetTuNoiDung } from '../retrieval/validity';
 import { anleAdapter } from './adapters/anle';
 import { congbobananAdapter } from './adapters/congbobanan';
 import { vbplAdapter } from './adapters/vbpl';
@@ -84,6 +85,7 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
       },
       mapLaw: (t, s) => db.mapLaw(t, s),
       markOld: (s, g) => db.markOld(s, g),
+      oldTargets: () => oldTargets(db),
       mappedLaw: (t) => db.mappedLaw(t),
       ocr: opts.ocr ? async (b, label) => { try { return await opts.ocr!(b, label); } catch (e: any) { log(`OCR thất bại ${label || ''}: ${e?.message || e}`); return ''; } } : undefined,
       tryPost: async (u, form) => {
@@ -123,4 +125,25 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
   if (stats.some((s) => !s.loi)) db.setMeta('cap_nhat_lan_cuoi', finishedAt);
   db.setMeta('chi_muc_can_xay_lai', '1');
   return { offline, stats, startedAt, finishedAt };
+}
+
+/** Văn bản cũ mà luật/bộ luật lớn trong kho (≥ 50 điều) ghi rõ trong điều "hiệu lực thi hành" là hết hiệu lực, do Quốc hội
+ *  ban hành năm ≤ 2014, và kho chưa có nội dung (dưới 10 điều). Chỉ dựa vào câu chữ của văn bản mới; không đoán số hiệu. */
+export function oldTargets(db: Db, max = 8): OldTarget[] {
+  const vb = db.all('SELECT so_hieu, ten, ngay_ban_hanh, ngay_hieu_luc, tinh_trang_hieu_luc FROM van_ban') as any[];
+  const dem = new Map(db.all('SELECT lower(so_hieu_van_ban) k, COUNT(*) n FROM dieu_luat GROUP BY lower(so_hieu_van_ban)').map((r) => [String(r.k), Number(r.n)]));
+  const dieu = db.all("SELECT so_hieu_van_ban, dieu, tieu_de, noi_dung FROM dieu_luat WHERE tieu_de LIKE '%hiệu lực%' OR tieu_de LIKE '%thi hành%' OR tieu_de LIKE '%chuyển tiếp%'") as any[];
+  const ten = new Map(vb.map((v) => [vkey(v.so_hieu), v.ten]));
+  // Đã thử trong 30 ngày qua mà không lấy được (bị loại): không tải và nhận dạng chữ lại mỗi lần cập nhật.
+  const tu = new Date(Date.now() - 30 * 86400000).toISOString();
+  const daThu = new Set(db.all("SELECT ly_do FROM ban_ghi_loai WHERE ly_do LIKE 'Phiên bản cũ %' AND thoi_gian >= ?", [tu]).map((r) => vkey(String(r.ly_do).replace(/^Phiên bản cũ\s+(\S+?):.*$/u, '$1'))));
+  const out: OldTarget[] = [];
+  for (const l of lienKetTuNoiDung(dieu, vb)) {
+    if (l.loai !== 'thay_the' || !/\/QH\d+$/i.test(l.cu)) continue;
+    const nam = Number(l.cu.split('/')[1]); if (!(nam >= 1980 && nam <= 2014)) continue;
+    if ((dem.get(vkey(l.moi)) || 0) < 50 || (dem.get(vkey(l.cu)) || 0) >= 10) continue;
+    if (daThu.has(vkey(l.cu)) || out.some((x) => vkey(x.so_hieu) === vkey(l.cu))) continue;
+    out.push({ so_hieu: l.cu, thay_bang: l.moi, ten_moi: String(ten.get(vkey(l.moi)) || ''), can_cu: l.can_cu });
+  }
+  return out.sort((a, b) => (dem.get(vkey(b.thay_bang)) || 0) - (dem.get(vkey(a.thay_bang)) || 0)).slice(0, max);
 }

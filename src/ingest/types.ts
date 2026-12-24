@@ -19,6 +19,8 @@ export interface IngestContext {
   reject(url: string, ly_do: string): void;
   /** Đánh dấu văn bản cũ (hết hiệu lực toàn bộ) chỉ dùng cho tra luật theo thời điểm (bản 1.5.0). */
   markOld?(soHieu: string, ghiChu: string): void;
+  /** Văn bản cũ cần lấy để tra luật theo thời điểm: văn bản mà luật/bộ luật trong kho ghi rõ "hết hiệu lực" (bản 1.5.0). */
+  oldTargets?(): OldTarget[];
   log(msg: string): void;
   /** Số hiệu vụ án đã có (để chỉ tải chi tiết bản mới khi chạy tăng dần). */
   knownCase(so_hieu: string, nguon: NguonId): boolean;
@@ -28,6 +30,8 @@ export interface IngestContext {
   /** Chế độ thăm dò: lưu HTML thô để kiểm tra bộ bóc tách. */
   saveRaw?(name: string, body: string): void;
 }
+
+export interface OldTarget { so_hieu: string; thay_bang: string; ten_moi: string; can_cu: string }
 
 export interface Adapter {
   id: NguonId;

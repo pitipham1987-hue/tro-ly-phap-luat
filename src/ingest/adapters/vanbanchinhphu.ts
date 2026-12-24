@@ -130,6 +130,54 @@ async function fillMissingLaws(ctx: IngestContext) {
   }
 }
 
+/** Ngày có hiệu lực ghi trong chính văn bản (điều "Hiệu lực thi hành"): "có hiệu lực (thi hành) (kể) từ ngày dd tháng mm năm yyyy". */
+export function ngayHieuLucTrongVanBan(arts: { tieu_de: string; noi_dung: string }[]): string {
+  for (const a of arts) {
+    if (!/hiệu lực|thi hành/i.test(a.tieu_de || '')) continue;
+    const m = String(a.noi_dung || '').replace(/\s+/g, ' ').match(/có hiệu lực(?: thi hành)?(?: kể)? từ ngày (\d{1,2}) tháng (\d{1,2}) năm (\d{4})/iu);
+    if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+/** Bản 1.5.0, luật theo thời điểm: lấy phiên bản cũ mà luật/bộ luật trong kho ghi rõ là hết hiệu lực (vbpl.vn không có các bản
+ *  này). Tìm trên biểu mẫu tìm kiếm của cổng theo tên luật mới và theo số hiệu, chỉ nhận dòng có đúng số hiệu; lấy toàn văn từ
+ *  tệp đính kèm (thường là ảnh quét, nhận dạng chữ OCR, có đánh dấu). Kho đã có văn bản thì không tải lại. */
+export async function fillOldVersions(ctx: IngestContext) {
+  const targets = ctx.oldTargets?.() || [];
+  ctx.log(`vbcp: phiên bản cũ cần lấy: ${targets.map((t) => `${t.so_hieu} (thay bằng ${t.thay_bang})`).join(', ') || 'không có'}`);
+  for (const t of targets) {
+    const want = normSoHieu(t.so_hieu).toLowerCase();
+    const tenGoc = (t.ten_moi || '').replace(/\s+(số|năm)\s+.*$/iu, '').replace(/\(.*$/, '').trim();
+    let row: ReturnType<typeof parseListing>[number] | undefined;
+    for (const kw of [t.so_hieu, tenGoc].filter((x) => x && x.length >= 6)) {
+      row = (await searchVbcp(ctx, kw)).find((r) => normSoHieu(r.so_hieu).toLowerCase() === want);
+      if (row) break;
+    }
+    if (!row) { ctx.reject(VBCP_BASE, `Phiên bản cũ ${t.so_hieu}: không tìm thấy đúng số hiệu trên vanban.chinhphu.vn`); continue; }
+    const page = await ctx.tryGet(row.url); if (!page) continue;
+    let text = ''; let ocr = false;
+    for (const a of attachmentUrls(page.text, row.url)) {
+      if (!/\.pdf$/i.test(a)) continue;
+      const f = await ctx.tryGet(a); if (!f?.bytes) continue;
+      ({ text, ocr } = await pdfTextOrOcr(ctx, f.bytes, row.so_hieu));
+      if (text.replace(/\s+/g, '').length >= 200) break;
+    }
+    const arts = text ? splitArticles(text) : [];
+    if (arts.length < 10) { ctx.reject(row.url, `Phiên bản cũ ${row.so_hieu}: chỉ tách được ${arts.length} điều từ tệp đính kèm${ocr ? ' (OCR)' : ''}, không đưa vào kho`); continue; }
+    const hl = ngayHieuLucTrongVanBan(arts);
+    ctx.emitVanBan({
+      so_hieu: row.so_hieu, ten: row.trich_yeu, loai: /^Bộ luật/i.test(row.trich_yeu) ? 'Bộ luật' : /^Luật/i.test(row.trich_yeu) ? 'Luật' : '',
+      co_quan: 'Quốc hội', ngay_ban_hanh: row.ngay, ngay_hieu_luc: hl, tinh_trang_hieu_luc: '', nguon: 'vanbanchinhphu', nguon_url: row.url,
+      noi_dung_trich: ocr ? withOcrTag(text.slice(0, 2000)) : text.slice(0, 2000), truong_thieu: ['Tình trạng hiệu lực', ...(hl ? [] : ['Ngày hiệu lực'])],
+    });
+    const seen = new Set<string>();
+    for (const a of arts) { if (seen.has(a.dieu)) continue; seen.add(a.dieu); ctx.emitDieu({ so_hieu_van_ban: row.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: ocr ? withOcrTag(a.noi_dung) : a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: row.url }); }
+    ctx.markOld?.(row.so_hieu, `Phiên bản cũ, ${t.can_cu} ghi hết hiệu lực; toàn văn từ vanban.chinhphu.vn${ocr ? ' (OCR)' : ''}`);
+    ctx.log(`vbcp: phiên bản cũ ${row.so_hieu}: ${seen.size} điều${ocr ? ' (OCR)' : ''}, ngày có hiệu lực ${hl || 'không đọc được trong văn bản'}`);
+  }
+}
+
 export const vanbanchinhphuAdapter: Adapter = {
   id: 'vanbanchinhphu', base: VBCP_BASE, kind: 'van_ban',
   async run(ctx: IngestContext) {
@@ -147,5 +195,6 @@ export const vanbanchinhphuAdapter: Adapter = {
       }
     }
     await fillMissingLaws(ctx);
+    await fillOldVersions(ctx);
   },
 };

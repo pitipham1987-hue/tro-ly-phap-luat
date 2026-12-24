@@ -12,6 +12,10 @@
 
 Cài bản mới đè lên bản cũ giữ nguyên dữ liệu và cài đặt. Khi gỡ trong "Apps & features", ứng dụng hỏi có xóa dữ liệu đã thu thập hay không.
 
+## Có gì mới trong bản 1.5.1
+
+- **Phiên bản luật cũ từ vanban.chinhphu.vn:** vbpl.vn không có các phiên bản cũ của bộ luật, luật nền tảng. Bộ thu thập đọc điều "Hiệu lực thi hành" của các luật, bộ luật lớn trong kho (≥ 50 điều) để biết văn bản nào đã bị thay thế (chỉ văn bản của Quốc hội, năm ≤ 2014), tìm đúng số hiệu đó trên cổng vanban.chinhphu.vn, lấy toàn văn từ tệp PDF đính kèm (thường là ảnh quét, nhận dạng chữ OCR, có đánh dấu), đọc ngày có hiệu lực trong chính văn bản, rồi lưu là phiên bản cũ. Tách được dưới 10 điều thì không đưa vào kho và không thử lại trong 30 ngày. Kho đã có văn bản thì không tải lại.
+
 ## Có gì mới trong bản 1.5.0 (giai đoạn 3)
 
 1. **Mô hình chạy trên máy (Ollama):** Cài đặt > Mô hình viết tóm tắt > "Ollama trên máy". Cần cài Ollama và tải một mô hình (gợi ý `ollama pull qwen2.5:7b`, máy khoảng 16 GB RAM). Nút "Kiểm tra Ollama" liệt kê mô hình đã tải. App chỉ gọi Ollama ở `127.0.0.1` / `localhost`; địa chỉ khác bị từ chối, nên câu hỏi và trích dẫn không rời máy. Không có Ollama, hoặc Ollama tắt, app vẫn trả lời bằng tìm kiếm trên máy và ghi chú lý do dưới câu trả lời. Đoạn tóm tắt của mô hình vẫn phải qua kiểm tra trích dẫn (mọi "Điều X", số hiệu phải có trong trích dẫn), và ghi rõ tên mô hình.

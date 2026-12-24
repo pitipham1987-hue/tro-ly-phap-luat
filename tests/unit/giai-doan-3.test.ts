@@ -240,3 +240,42 @@ test('nâng cấp: bảng phiên bản cũ là bảng dữ liệu, được nạ
   db.markOld('45/2013/QH13', 'KIỂM THỬ'); db.markOld('45/2013/qh13', 'KIỂM THỬ lần 2');
   assert.deepEqual(db.all('SELECT so_hieu, ghi_chu FROM phien_ban_cu'), [{ so_hieu: '45/2013/QH13', ghi_chu: 'KIỂM THỬ lần 2' }]);
 });
+
+/* ---------- Phiên bản cũ từ vanban.chinhphu.vn ---------- */
+test('phiên bản cũ: chỉ lấy văn bản mà luật lớn trong kho ghi rõ hết hiệu lực; đã thử không được thì không thử lại trong 30 ngày', async () => {
+  const { oldTargets } = await import('../../src/ingest/runner');
+  const db = await Db.open(null, WASM);
+  const now = new Date().toISOString();
+  db.upsertVanBan({ so_hieu: '31/2099/QH15', ten: 'Luật Đất đai KIỂM THỬ', loai: 'Luật', co_quan: 'Quốc hội', ngay_ban_hanh: '2099-01-18', ngay_hieu_luc: '2099-08-01', tinh_trang_hieu_luc: 'Còn hiệu lực', nguon: 'vbpl', nguon_url: 'https://vbpl.vn/kt', noi_dung_trich: '', truong_thieu: [] }, 1, now);
+  for (let i = 1; i <= 60; i++) db.upsertDieu({ so_hieu_van_ban: '31/2099/QH15', dieu: `Điều ${i}`, khoan: '', tieu_de: i === 60 ? 'Hiệu lực thi hành' : `Nội dung KIỂM THỬ ${i}`, noi_dung: i === 60 ? '1. Luật này có hiệu lực thi hành từ ngày 01 tháng 8 năm 2099. 2. Luật Đất đai số 45/2013/QH13 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành. 3. Nghị định số 43/2014/NĐ-CP hết hiệu lực.' : 'KIỂM THỬ', nguon: 'vbpl', nguon_url: 'https://vbpl.vn/kt' }, 1, now);
+  const t = oldTargets(db);
+  assert.deepEqual(t.map((x) => [x.so_hieu, x.thay_bang, x.ten_moi]), [['45/2013/QH13', '31/2099/QH15', 'Luật Đất đai KIỂM THỬ']], 'chỉ luật của Quốc hội, năm ≤ 2014');
+  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 2 điều', now]);
+  assert.equal(oldTargets(db).length, 0);
+});
+
+test('phiên bản cũ: tìm đúng số hiệu trên cổng, nhận dạng chữ, đọc ngày có hiệu lực trong văn bản, đánh dấu phiên bản cũ', async () => {
+  const { fillOldVersions, ngayHieuLucTrongVanBan } = await import('../../src/ingest/adapters/vanbanchinhphu');
+  const { PAGES } = await import('../fixtures/pages');
+  assert.equal(ngayHieuLucTrongVanBan([{ tieu_de: 'Hiệu lực thi hành', noi_dung: 'Luật này có hiệu lực thi hành từ ngày 1 tháng 7 năm 2014.' }]), '2014-07-01');
+  assert.equal(ngayHieuLucTrongVanBan([{ tieu_de: 'Phạm vi', noi_dung: 'có hiệu lực từ ngày 1 tháng 7 năm 2014' }]), '');
+  const G = 'https://vanban.chinhphu.vn'; const list = `${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3`;
+  const vb: any[] = []; const dieu: any[] = []; const old: string[] = []; const rej: string[] = []; const posts: string[] = [];
+  const text = ['LUẬT ĐẤT ĐAI KIỂM THỬ', ...Array.from({ length: 12 }, (_, i) => `Điều ${i + 1}. Quy định KIỂM THỬ ${i + 1}\nNội dung điều ${i + 1} KIỂM THỬ.`), 'Điều 13. Hiệu lực thi hành\nLuật này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2014.'].join('\n');
+  const ctx: any = {
+    oldTargets: () => [{ so_hieu: '45/2013/QH13', thay_bang: '31/2099/QH15', ten_moi: 'Luật Đất đai KIỂM THỬ', can_cu: 'Điều 60 của văn bản số 31/2099/QH15' }],
+    tryGet: async (u: string) => (u === list ? { text: PAGES[list].text } : u === `${G}/?pageid=27160&docid=88001` ? { text: '<a href="https://datafiles.chinhphu.vn/cpp/files/vbpq/2013/12/45.pdf">Tải</a>' } : u.endsWith('45.pdf') ? { text: '', bytes: new Uint8Array([1, 2, 3]) } : null),
+    tryPost: async (_u: string, f: Record<string, string>) => { const kw = Object.entries(f).find(([k]) => /txtSearchKeyword$/.test(k))![1]; posts.push(kw); return { text: `<table><tr><td><a href="/?pageid=27160&docid=88002">45/2013/QH99</a></td><td>29/11/2013</td><td><a href="/?pageid=27160&docid=88002">Luật khác</a></td></tr><tr><td><a href="/?pageid=27160&docid=88001">45/2013/QH13</a></td><td>29/11/2013</td><td><a href="/?pageid=27160&docid=88001">Luật Đất đai</a></td></tr></table>` }; },
+    ocr: async () => text,
+    emitVanBan: (r: any) => vb.push(r), emitDieu: (r: any) => dieu.push(r), markOld: (s: string) => old.push(s), reject: (_u: string, l: string) => rej.push(l), log: () => {},
+  };
+  await fillOldVersions(ctx);
+  assert.deepEqual(posts, ['45/2013/QH13']);
+  assert.equal(vb.length, 1); assert.equal(vb[0].so_hieu, '45/2013/QH13'); assert.equal(vb[0].ngay_hieu_luc, '2014-07-01'); assert.equal(vb[0].tinh_trang_hieu_luc, '');
+  assert.equal(dieu.length, 13); assert.ok(dieu.every((d) => d.noi_dung.startsWith('[Bản nhận dạng chữ (OCR)')), 'điều từ OCR có đánh dấu');
+  assert.deepEqual(old, ['45/2013/QH13']); assert.deepEqual(rej, []);
+  // Tách được quá ít điều: không đưa vào kho, ghi lý do.
+  ctx.ocr = async () => 'Điều 1. Một điều\nNội dung.'; vb.length = 0; old.length = 0;
+  await fillOldVersions(ctx);
+  assert.equal(vb.length, 0); assert.equal(old.length, 0); assert.match(rej[0], /^Phiên bản cũ 45\/2013\/QH13: chỉ tách được \d+ điều/);
+});

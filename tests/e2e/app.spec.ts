@@ -756,6 +756,7 @@ test('B23 luật theo thời điểm: điều luật trước ngày có hiệu l
   const soCu = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM phien_ban_cu')[0].n);
   const coNgay = Number(q(dbOf(r), "SELECT COUNT(*) n FROM van_ban WHERE ngay_hieu_luc LIKE '____-__-__'")[0].n);
   console.log(`[B23] ${soCu} văn bản phiên bản cũ, ${coNgay} văn bản có ngày có hiệu lực`);
+  for (const v of q(dbOf(r), 'SELECT p.so_hieu, v.ten, v.ngay_hieu_luc, v.nguon, (SELECT COUNT(*) FROM dieu_luat d WHERE lower(d.so_hieu_van_ban)=p.so_hieu_chuan) AS so_dieu FROM phien_ban_cu p LEFT JOIN van_ban v ON v.so_hieu_chuan=p.so_hieu_chuan')) console.log(`[B23] phiên bản cũ ${JSON.stringify(v)}`);
   const law = q(dbOf(r), `SELECT d.id, d.so_hieu_van_ban AS so, v.ngay_hieu_luc AS ngay FROM dieu_luat d JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) AND v.nguon = d.nguon
     WHERE v.ngay_hieu_luc LIKE '____-__-__' AND v.ngay_hieu_luc > '1950-01-01' AND lower(d.so_hieu_van_ban) NOT IN (SELECT so_hieu_chuan FROM phien_ban_cu) ORDER BY d.id LIMIT 1`)[0];
   expect(law, 'kho có ít nhất một văn bản có ngày có hiệu lực').toBeTruthy();
