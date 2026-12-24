@@ -327,3 +327,8 @@ test('bản cũ 1.5.1: đọc Word 97-2003, đổi phông TCVN3, chọn tệp đ
   const r3 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/b.pdf', 'https://datafiles.chinhphu.vn/x/c.txt'], '1/2003/QH11');
   assert.equal(r3.arts.length, 0); assert.deepEqual(r3.thu, ['b.pdf: không tải được', 'c.txt: không tải được']);
 });
+
+test('câu đời thường về thừa kế không di chúc được đổi sang thuật ngữ', async () => {
+  const { queryVariants } = await import('../../src/retrieval/query');
+  assert.ok(queryVariants('bố mẹ mất không để lại di chúc thì chia đất thế nào').some((v) => v.includes('thừa kế theo pháp luật')));
+});
