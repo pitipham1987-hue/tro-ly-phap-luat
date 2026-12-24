@@ -89,6 +89,13 @@ test('thu thập: phiên bản cũ chỉ nhận trang hết hiệu lực toàn b
   const hits = rt.searchLaws('Đặt cọc KIỂM THỬ', 5).map((h: any) => h.item.so_hieu_van_ban);
   assert.ok(hits.includes('91/2015/QH13')); assert.ok(!hits.includes('33/2005/QH11'), 'tìm kiếm thường không trả phiên bản cũ');
   assert.ok(rt.searchLaws('Đặt cọc KIỂM THỬ', 5, 'tat_ca', ['33/2005/QH11']).length >= 1, 'chỉ định văn bản thì vẫn tìm được phiên bản cũ');
+  // Bản 1.5.2: văn bản cũ nằm ở chỉ mục riêng, điểm tìm kiếm của kho hiện hành không đổi khi thêm nhiều văn bản cũ.
+  const truoc = rt.searchLaws('Đặt cọc KIỂM THỬ', 5).map((h: any) => [h.item.id, h.score]);
+  const now = new Date().toISOString();
+  for (let i = 1; i <= 40; i++) db.upsertDieu({ so_hieu_van_ban: '33/2005/QH11', dieu: `Điều ${900 + i}`, khoan: '', tieu_de: 'Đặt cọc KIỂM THỬ', noi_dung: 'Đặt cọc KIỂM THỬ là việc một bên giao cho bên kia một khoản tiền.', nguon: 'vbpl', nguon_url: 'https://vbpl.vn/kt-cu' }, 1, now);
+  rt.rebuild();
+  assert.deepEqual(rt.searchLaws('Đặt cọc KIỂM THỬ', 5).map((h: any) => [h.item.id, h.score]), truoc, 'thêm văn bản cũ không làm đổi kết quả thường');
+  assert.equal(rt.lawIndexOf(rt.lawsOf('33/2005/QH11')[0].id), rt.lawsOld);
 });
 
 /* ---------- Luật theo thời điểm ---------- */

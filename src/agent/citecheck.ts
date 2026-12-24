@@ -123,7 +123,7 @@ export async function checkCitations(text: string, deps: CheckDeps): Promise<Ket
   // Nội dung: độ phủ từ khóa có trọng số trên chính điều luật, và (nếu có mô hình) độ tương đồng theo nghĩa.
   const vecs = deps.embed && pending.length && rt.hasVectors ? await deps.embed(pending.map((p) => p.claim)).catch(() => null) : null;
   pending.forEach((p, i) => {
-    const lex = (rt.laws.search(p.claim, (x) => x.id === p.lawId, 1) as any[])[0]?.coverageW ?? 0;
+    const lex = (rt.lawIndexOf(p.lawId).search(p.claim, (x) => x.id === p.lawId, 1) as any[])[0]?.coverageW ?? 0;
     const lv = rt.lawVec.get(p.lawId);
     const sem = vecs && lv ? dotp(vecs[i], lv) : null;
     let semOk = false;

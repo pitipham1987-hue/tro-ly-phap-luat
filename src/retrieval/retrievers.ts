@@ -21,6 +21,8 @@ export const MIN_HIT_WEIGHTED = 0.3; // từng thẻ phụ phải đạt mức n
 
 export class Retrievers {
   laws = new Bm25<LawRow>();
+  /** Bản 1.5.2: phiên bản cũ có chỉ mục từ khóa riêng, để thống kê từ của kho hiện hành không bị văn bản cũ làm lệch. */
+  lawsOld = new Bm25<LawRow>();
   cases = new Bm25<CaseRow>();
   builtAt = '';
   /** Vector theo nghĩa (nếu kho đã có): id bản ghi -> vector đã chuẩn hóa. */
@@ -38,15 +40,15 @@ export class Retrievers {
   constructor(private db: Db) { this.rebuild(); }
 
   rebuild() {
-    this.laws = new Bm25<LawRow>(); this.cases = new Bm25<CaseRow>();
+    this.laws = new Bm25<LawRow>(); this.lawsOld = new Bm25<LawRow>(); this.cases = new Bm25<CaseRow>();
     this.oldSet = new Set(this.db.all('SELECT so_hieu_chuan FROM phien_ban_cu').map((r) => String(r.so_hieu_chuan)));
     const lawRows = this.db.all(`SELECT d.*, COALESCE(v.ten,'') AS ten_van_ban, COALESCE(v.tinh_trang_hieu_luc,'') AS tinh_trang_hieu_luc
       FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) AND v.nguon = d.nguon`) as LawRow[];
     this.lawByIdMap = new Map(lawRows.map((r) => [r.id, r]));
     this.lawsBySo = new Map();
     for (const r of lawRows) { const k = normSoHieu(r.so_hieu_van_ban).toLowerCase(); const a = this.lawsBySo.get(k) || []; a.push(r); this.lawsBySo.set(k, a); }
-    for (const r of lawRows) this.laws.add(r, [{ text: r.tieu_de, weight: 3 }, { text: r.ten_van_ban, weight: 1 }, { text: stripOcrTag(r.noi_dung), weight: 1 }]);
-    this.laws.finish();
+    for (const r of lawRows) (this.oldSet.has(normSoHieu(r.so_hieu_van_ban).toLowerCase()) ? this.lawsOld : this.laws).add(r, [{ text: r.tieu_de, weight: 3 }, { text: r.ten_van_ban, weight: 1 }, { text: stripOcrTag(r.noi_dung), weight: 1 }]);
+    this.laws.finish(); this.lawsOld.finish();
     this.validity = new ValidityIndex(this.db.all('SELECT so_hieu, ten, ngay_ban_hanh, ngay_hieu_luc, tinh_trang_hieu_luc, ngay_cap_nhat, ngay_thu_thap FROM van_ban') as any[], lawRows as any[]);
     const caseRows = this.db.all('SELECT * FROM vu_an') as CaseRow[];
     this.caseById = new Map(caseRows.map((r) => [r.id, r]));
@@ -89,8 +91,14 @@ export class Retrievers {
 
   /** Tìm điều luật; scope lọc theo lĩnh vực (Dân sự, Hình sự không lọc điều luật), soHieu giới hạn trong các văn bản cho trước. */
   searchLaws(q: string, limit = 4, scope: PhamVi = 'tat_ca', soHieu?: string[]) {
-    return this.multi(this.laws, q, this.lawFilter(scope, soHieu), limit);
+    const f = this.lawFilter(scope, soHieu);
+    const hits = this.multi(this.laws, q, f, limit);
+    // Giới hạn trong văn bản cho trước có phiên bản cũ (tra theo thời điểm): tìm thêm trong chỉ mục văn bản cũ.
+    if (soHieu?.some((x) => this.isOld(x)) && this.lawsOld.size) hits.push(...this.multi(this.lawsOld, q, f, limit));
+    return hits.sort((a, b) => b.score - a.score).slice(0, limit);
   }
+  /** Chỉ mục từ khóa chứa điều luật này (hiện hành hoặc phiên bản cũ). */
+  lawIndexOf(id: number): Bm25<LawRow> { const r = this.lawByIdMap.get(id); return r && this.isOld(r.so_hieu_van_ban) ? this.lawsOld : this.laws; }
 
   lawFilter(scope: PhamVi, soHieu?: string[]): ((r: LawRow) => boolean) | undefined {
     const set = soHieu ? new Set(soHieu.map((s) => normSoHieu(s).toLowerCase())) : null;

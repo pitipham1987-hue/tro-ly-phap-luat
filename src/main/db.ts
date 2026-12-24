@@ -136,11 +136,22 @@ export class Db {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     fs.writeFileSync(tmp, Buffer.from(this.db.export()));
-    fs.renameSync(tmp, this.file);
+    // Windows: đổi tên đè lên tệp đang được chương trình khác đọc (sao lưu, diệt virus) có thể lỗi EPERM/EBUSY.
+    // Thử lại vài lần; vẫn lỗi thì giữ trạng thái chưa lưu và hẹn lưu lại, không làm mất dữ liệu.
+    for (let lan = 0; ; lan++) {
+      try { fs.renameSync(tmp, this.file); break; } catch (e: any) {
+        if (!/^(EPERM|EBUSY|EACCES)$/.test(String(e?.code)) || lan >= 9) {
+          this.dirty = true;
+          if (!this.timer) this.timer = setTimeout(() => { this.timer = null; this.flushNow(); }, 1500);
+          return;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (lan + 1));
+      }
+    }
     this.dirty = false;
   }
   exportTo(file: string) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, Buffer.from(this.db.export())); }
-  close() { if (this.dirty) this.flushNow(); this.db.close(); }
+  close() { if (this.dirty) this.flushNow(); if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.db.close(); }
 
   /* ---------- Ghi dữ liệu thu thập (tăng dần, chống trùng theo số hiệu + nguồn) ---------- */
   upsertVuAn(r: VuAnInput, runId: number, now: string): UpsertResult {
