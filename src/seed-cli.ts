@@ -167,7 +167,7 @@ async function diagSearch() {
     if (qv) {
       for (const h of rt.semanticLaws(qv, 4)) console.log('  SEM-LAW', h.sim.toFixed(3), h.item.so_hieu_van_ban, h.item.dieu, String(h.item.tieu_de).slice(0, 60));
       for (const h of rt.semanticCases(qv, 'tat_ca', 2)) console.log('  SEM-CASE', h.sim.toFixed(3), String(h.item.so_hieu).slice(0, 40), String(h.item.ten).slice(0, 50));
-      console.log('  ANSWER-LAWS', a.luat.map((l) => `${l.so_hieu} ${l.dieu}`).join(' | '));
+      console.log('  ANSWER-LAWS', a.luat.map((l: any) => `${l.so_hieu} ${l.dieu} ${String(l.tieu_de || '').slice(0, 50)} [${String(l.ten_van_ban || '').slice(0, 50)}] ${l.cach_tim || l.nguon_ket_qua || ''}`).join(' | '));
     }
     console.log('Q', q0, '=>', a.found ? `CO ${a.luat.length} luat, ${a.vu_an.length} vu an` : 'KHONG TIM THAY');
     const { queryVariants } = await import('./retrieval/query');
