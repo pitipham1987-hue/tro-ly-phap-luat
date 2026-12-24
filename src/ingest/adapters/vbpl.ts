@@ -117,27 +117,34 @@ export function parseThuocTinh(html: string) {
 
 /** Chủ đề bổ sung: lấy trọn văn bản trung ương còn hiệu lực theo chủ đề (không chỉ các điều được bản án trích dẫn).
  *  Văn bản được chọn theo đường dẫn chuẩn trên sơ đồ trang vbpl.vn, không tự đặt số hiệu. */
-export const CHU_DE_BO_SUNG: { ten: string; re: RegExp; toiDa: number }[] = [
+export const CHU_DE_BO_SUNG: { ten: string; re: RegExp; toiDa: number; cu?: { namToiDa: number } }[] = [
   { ten: 'Đất đai và tài sản gắn liền với đất', re: /luat-dat-dai|tai-san-gan-lien-voi-dat/, toiDa: 12 },
   // Các bộ luật nền tảng người dân hay hỏi (thừa kế, vay nợ, ranh giới, lao động, hôn nhân...): lấy trọn, không chỉ điều được trích.
   { ten: 'Bộ luật và luật nền tảng', re: /^(bo-luat-(dan-su|hinh-su|to-tung-dan-su|to-tung-hinh-su|lao-dong)|luat-hon-nhan-va-gia-dinh)-/, toiDa: 12 },
+  // Bản 1.5.0, luật theo thời điểm: phiên bản cũ (đã hết hiệu lực toàn bộ) của các bộ luật, luật nền tảng, để trả lời
+  // "sự việc xảy ra năm 2012 thì áp dụng điều nào". Chỉ nhận trang mà nguồn ghi rõ hết hiệu lực toàn bộ; đánh dấu là
+  // phiên bản cũ, không dùng làm căn cứ trả lời thông thường. Năm ≤ 2014: trước các bộ luật hiện hành (2015, 2019, 2024).
+  { ten: 'Phiên bản cũ của bộ luật, luật nền tảng (tra luật theo thời điểm)', re: /^(bo-luat-(dan-su|hinh-su|to-tung-dan-su|to-tung-hinh-su|lao-dong)|luat-hon-nhan-va-gia-dinh|luat-dat-dai)-/, toiDa: 14, cu: { namToiDa: 2014 } },
 ];
+/** Hết hiệu lực toàn bộ (không phải "một phần", không phải "chưa có hiệu lực"). */
+export const HET_TOAN_BO = /^(?!.*(một phần|chưa có)).*(hết hiệu lực|bãi bỏ|bị thay thế)/i;
 const LOAI_TRUNG_UONG = /^(bo-luat|luat|nghi-dinh|nghi-quyet|thong-tu|thong-tu-lien-tich|phap-lenh)-/;
 const DIA_PHUONG = /-(qd-ubnd|nq-hdnd|ct-ubnd|ubnd|hdnd)-/;
 // "Hết hiệu lực một phần" vẫn còn phần lớn nội dung áp dụng: giữ lại, ứng dụng hiện cảnh báo hiệu lực khi trích dẫn.
 const HET_HIEU_LUC = /^(?!.*một phần).*(hết hiệu lực|bãi bỏ|ngưng hiệu lực|chưa có hiệu lực)/i;
 
 /** Chọn trang văn bản trung ương khớp chủ đề, mới nhất trước (năm lấy từ đường dẫn). */
-export function pickTopicUrls(urls: string[], re: RegExp, max: number): string[] {
+export function pickTopicUrls(urls: string[], re: RegExp, max: number, namToiDa?: number): string[] {
   const slugOf = (u: string) => u.slice(u.lastIndexOf('/') + 1);
   const year = (u: string) => Number(slugOf(u).match(/-(?:so-)?[0-9a-z]+-((?:19|20)\d{2})-/)?.[1] || 0);
-  return [...new Set(urls)].filter((u) => { const s = slugOf(u); return re.test(s) && LOAI_TRUNG_UONG.test(s) && !DIA_PHUONG.test(s); })
+  return [...new Set(urls)].filter((u) => { const s = slugOf(u); return re.test(s) && LOAI_TRUNG_UONG.test(s) && !DIA_PHUONG.test(s) && (!namToiDa || (year(u) > 0 && year(u) <= namToiDa)); })
     .sort((a, b) => year(b) - year(a)).slice(0, max);
 }
 
 async function collectTopics(ctx: IngestContext, urls: string[]) {
+  const daTai = new Set<string>();
   for (const cd of CHU_DE_BO_SUNG) {
-    const picks = pickTopicUrls(urls, cd.re, cd.toiDa);
+    const picks = pickTopicUrls(urls, cd.re, cd.toiDa, cd.cu?.namToiDa).filter((u) => !daTai.has(u));
     ctx.log(`vbpl: chủ đề "${cd.ten}": ${picks.length} văn bản trung ương trên sơ đồ trang`);
     for (const u of picks) {
       const res = await ctx.tryGet(u); if (!res) continue;
@@ -145,9 +152,13 @@ async function collectTopics(ctx: IngestContext, urls: string[]) {
       const d = parseVbplPage(res.text);
       if (!d.so_hieu) { ctx.reject(u, 'Thiếu số hiệu văn bản'); continue; }
       if (!d.tinh_trang) { ctx.reject(u, `${d.so_hieu}: không bóc được tình trạng hiệu lực, không đưa vào chủ đề`); continue; }
-      if (HET_HIEU_LUC.test(d.tinh_trang)) { ctx.log(`vbpl: bỏ qua ${d.so_hieu} (${d.tinh_trang})`); continue; }
+      if (cd.cu) {
+        if (!HET_TOAN_BO.test(d.tinh_trang)) { ctx.log(`vbpl: phiên bản cũ: bỏ qua ${d.so_hieu} (${d.tinh_trang}), không phải hết hiệu lực toàn bộ`); continue; }
+        if (!d.ngay_hieu_luc) ctx.log(`vbpl: phiên bản cũ ${d.so_hieu}: nguồn không ghi ngày có hiệu lực, chỉ dùng được khi biết khoảng thời gian`);
+      } else if (HET_HIEU_LUC.test(d.tinh_trang)) { ctx.log(`vbpl: bỏ qua ${d.so_hieu} (${d.tinh_trang})`); continue; }
       const missing: string[] = [];
       if (!d.ngay_ban_hanh) missing.push('Ngày ban hành');
+      daTai.add(u);
       ctx.emitVanBan({
         so_hieu: d.so_hieu, ten: d.ten, loai: d.loai, co_quan: d.co_quan, ngay_ban_hanh: d.ngay_ban_hanh, ngay_hieu_luc: d.ngay_hieu_luc,
         tinh_trang_hieu_luc: d.tinh_trang, nguon: 'vbpl', nguon_url: u, noi_dung_trich: d.text.slice(0, 2000), truong_thieu: missing,
@@ -158,7 +169,8 @@ async function collectTopics(ctx: IngestContext, urls: string[]) {
         if (seen.has(a.dieu)) continue; seen.add(a.dieu);
         ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: a.noi_dung, nguon: 'vbpl', nguon_url: u });
       }
-      ctx.log(`vbpl: ${d.so_hieu}: ${seen.size} điều`);
+      if (cd.cu) ctx.markOld?.(d.so_hieu, `Phiên bản cũ (${d.tinh_trang}), lấy để tra luật theo thời điểm`);
+      ctx.log(`vbpl: ${d.so_hieu}: ${seen.size} điều${cd.cu ? ' (phiên bản cũ)' : ''}`);
     }
   }
 }

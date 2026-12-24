@@ -160,4 +160,18 @@ export class ValidityIndex {
 
   /** Văn bản có trong kho không (để giao diện mở được văn bản thay thế). */
   has(soHieu: string) { return this.vb.has(key(soHieu)); }
+
+  /** Thuộc tính văn bản trong kho (ngày ban hành, ngày có hiệu lực, tình trạng), hoặc undefined. */
+  vanBan(soHieu: string): VanBanRow | undefined { return this.vb.get(key(soHieu)); }
+
+  /** Văn bản thay thế và văn bản sửa đổi văn bản này, không lọc theo hiệu lực (dùng cho tra luật theo thời điểm). */
+  thayTheBoi(soHieu: string): VanBanLienKet[] { return this.thayThe.get(key(soHieu)) || []; }
+  suaDoiBoi(soHieu: string): VanBanLienKet[] { return this.suaDoi.get(key(soHieu)) || []; }
+
+  /** Văn bản cũ mà văn bản này thay thế (chiều ngược của "thay bằng"). */
+  thayCho(soHieu: string): VanBanLienKet[] {
+    const k = key(soHieu); const out: VanBanLienKet[] = [];
+    for (const l of this.lienKet) if (l.loai === 'thay_the' && key(l.moi) === k && !out.some((x) => key(x.so_hieu) === key(l.cu))) out.push({ so_hieu: this.vb.get(key(l.cu))?.so_hieu || l.cu, ten: this.vb.get(key(l.cu))?.ten || '', can_cu: l.can_cu });
+    return out;
+  }
 }

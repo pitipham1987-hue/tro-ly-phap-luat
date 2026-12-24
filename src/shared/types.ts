@@ -1,4 +1,5 @@
 // Kiểu dữ liệu dùng chung giữa main, ingest, retrieval, agent và renderer.
+import type { ThoiDiem } from '../retrieval/timepoint';
 
 export type NhomAn = 'dan_su' | 'hinh_su' | 'khac';
 export type PhamVi = 'tat_ca' | 'dan_su' | 'hinh_su' | 'lao_dong' | 'hon_nhan' | 'dat_dai' | 'hanh_chinh';
@@ -150,6 +151,12 @@ export interface AgentAnswer {
   kiem_tra?: { tong: number; khop: number };
   /** Ngày dữ liệu (để in trong bản xuất). */
   ngay_du_lieu?: string;
+  /** Bản 1.5.0: mô hình đã viết đoạn tóm tắt (ví dụ "Ollama trên máy · qwen2.5:7b"). */
+  llm_nhan?: string;
+  /** Bản 1.5.0: vì sao không dùng mô hình cho câu này (Ollama chưa chạy, tóm tắt không qua kiểm tra...). */
+  llm_ghi_chu?: string;
+  /** Bản 1.5.0: luật theo thời điểm (khi người dùng nhập ngày xảy ra sự việc). */
+  thoi_diem?: ThoiDiem;
 }
 
 export interface RunStat {

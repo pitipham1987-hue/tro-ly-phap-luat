@@ -51,10 +51,13 @@ CREATE TABLE IF NOT EXISTS ho_so (id INTEGER PRIMARY KEY AUTOINCREMENT, ten TEXT
 CREATE TABLE IF NOT EXISTS ho_so_muc (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ho_so_id INTEGER NOT NULL, loai TEXT NOT NULL, ref_id INTEGER, noi_dung TEXT DEFAULT '', tao_luc TEXT, cap_nhat_luc TEXT);
 CREATE INDEX IF NOT EXISTS ix_ho_so_muc ON ho_so_muc(ho_so_id);
+CREATE TABLE IF NOT EXISTS phien_ban_cu (so_hieu_chuan TEXT PRIMARY KEY, so_hieu TEXT NOT NULL, ghi_chu TEXT DEFAULT '', tao_luc TEXT);
+CREATE TABLE IF NOT EXISTS nghien_cuu (id INTEGER PRIMARY KEY AUTOINCREMENT, cau_hoi TEXT NOT NULL, pham_vi TEXT, ngay_su_viec TEXT DEFAULT '', du_lieu TEXT, tao_luc TEXT);
+CREATE TABLE IF NOT EXISTS mau_don (id INTEGER PRIMARY KEY AUTOINCREMENT, loai TEXT NOT NULL, ten TEXT, du_lieu TEXT, tao_luc TEXT, cap_nhat_luc TEXT);
 `;
 
 /** Bảng dữ liệu thu thập (không phải dữ liệu riêng của người dùng như hội thoại, cài đặt). */
-export const DATA_TABLES = ['vu_an', 'van_ban', 'dieu_luat', 'anh_xa_luat', 'vec_dieu_luat', 'vec_vu_an', 'lien_ket'];
+export const DATA_TABLES = ['vu_an', 'van_ban', 'dieu_luat', 'anh_xa_luat', 'vec_dieu_luat', 'vec_vu_an', 'lien_ket', 'phien_ban_cu'];
 
 export type Row = Record<string, any>;
 export type UpsertResult = 'moi' | 'cap_nhat' | 'khong_doi';
@@ -186,6 +189,12 @@ export class Db {
     if (cur.hash_noi_dung === hash) return 'khong_doi';
     this.run('UPDATE dieu_luat SET tieu_de=?, noi_dung=?, nguon_url=?, ngay_cap_nhat=?, hash_noi_dung=? WHERE id=?', [r.tieu_de, r.noi_dung, r.nguon_url, now, hash, cur.id]);
     return 'cap_nhat';
+  }
+
+  /** Văn bản cũ (đã hết hiệu lực toàn bộ) chỉ lưu để tra luật theo thời điểm; không dùng làm căn cứ trả lời thường. */
+  markOld(soHieu: string, ghiChu = '') {
+    this.run('INSERT INTO phien_ban_cu(so_hieu_chuan, so_hieu, ghi_chu, tao_luc) VALUES(?,?,?,?) ON CONFLICT(so_hieu_chuan) DO UPDATE SET ghi_chu=excluded.ghi_chu',
+      [normSoHieu(soHieu).toLowerCase(), normSoHieu(soHieu), ghiChu, new Date().toISOString()]);
   }
 
   mapLaw(tenTrichDan: string, soHieu: string) {

@@ -17,6 +17,8 @@ export interface IngestContext {
   /** Ghi nhận: tên luật trong trích dẫn của vụ án tương ứng với văn bản có số hiệu này. */
   mapLaw(tenTrichDan: string, soHieu: string): void;
   reject(url: string, ly_do: string): void;
+  /** Đánh dấu văn bản cũ (hết hiệu lực toàn bộ) chỉ dùng cho tra luật theo thời điểm (bản 1.5.0). */
+  markOld?(soHieu: string, ghiChu: string): void;
   log(msg: string): void;
   /** Số hiệu vụ án đã có (để chỉ tải chi tiết bản mới khi chạy tăng dần). */
   knownCase(so_hieu: string, nguon: NguonId): boolean;

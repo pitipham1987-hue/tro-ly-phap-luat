@@ -83,6 +83,7 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
         if (x === 'moi') st.moi++; else if (x === 'cap_nhat') st.cap_nhat++;
       },
       mapLaw: (t, s) => db.mapLaw(t, s),
+      markOld: (s, g) => db.markOld(s, g),
       mappedLaw: (t) => db.mappedLaw(t),
       ocr: opts.ocr ? async (b, label) => { try { return await opts.ocr!(b, label); } catch (e: any) { log(`OCR thất bại ${label || ''}: ${e?.message || e}`); return ''; } } : undefined,
       tryPost: async (u, form) => {

@@ -169,3 +169,31 @@ svg.graph .vb rect{fill:var(--warn-bg)}
 .note-add{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin:6px 0 4px}
 #hs-name-input{border:1px solid var(--bd);border-radius:8px;padding:6px 8px;font-size:16px;background:var(--bg)}
 .doc-result .meta{display:grid;grid-template-columns:160px 1fr;gap:6px 12px;margin:12px 0}.doc-result .meta div:nth-child(odd){color:var(--fg2)}
+
+/* Bản 1.5.0: luật theo thời điểm, nghiên cứu sâu, mẫu đơn */
+.composer .when{display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--fg2);margin:0 auto 6px;max-width:820px;width:100%}
+.composer .when input{margin-left:6px;padding:2px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
+.td-item{border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:6px 0;background:var(--card)}
+.td-note{font-size:12.5px;color:var(--warn);margin-top:4px}
+.td-sd{margin-top:6px;font-size:13px}
+.td-check{margin:8px 0;padding:8px;border:1px dashed var(--bd);border-radius:8px}
+.td-check input{padding:2px 6px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
+.rs-plan{margin:6px 0 10px 18px;padding:0}
+.rs-plan li{margin:2px 0;color:var(--fg2)}
+.rs-plan li[data-state=dang]{color:var(--acc);font-weight:600}
+.rs-plan li[data-state=dang]::after{content:' …'}
+.rs-plan li[data-state=xong]::before{content:'✓ ';color:#16a34a}
+.rs-report{border:1px solid var(--bd);border-radius:12px;padding:12px 14px;background:var(--card)}
+.rs-step{margin:10px 0}.rs-step h4{margin:4px 0}
+.rs-step ul,.rs-ket-luan ul{margin:4px 0 4px 18px;padding:0}
+a.cite{color:var(--acc);cursor:pointer;text-decoration:none;font-size:12px;margin-left:1px}
+.rs-nguon li{margin:3px 0}
+.forms-page .tabs button.active{border-color:var(--acc);color:var(--acc)}
+.forms-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-top:10px}
+@media (max-width:1100px){.forms-grid{grid-template-columns:1fr}}
+.ff{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.ff input,.ff textarea,.ff select{padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+.req{color:#dc2626}
+.form-preview{border:1px solid var(--bd);border-radius:8px;padding:16px 20px;background:#fff;color:#111;font-family:"Times New Roman",serif;font-size:14px;line-height:1.5;max-height:560px;overflow:auto}
+.form-preview .fl{min-height:1em;white-space:pre-wrap}.form-preview .giua{text-align:center}.form-preview .phai{text-align:right}
+.form-preview .b{font-weight:700}.form-preview .i{font-style:italic}.form-preview .in{padding-left:28px}

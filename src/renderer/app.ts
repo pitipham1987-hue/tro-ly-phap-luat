@@ -2,15 +2,16 @@
 import { barChart, donut } from './charts';
 import { esc, renderMarkdown } from './markdown';
 import { LINH_VUC } from '../shared/scope';
+import { dongDon, LUU_Y_DON, MAU_DON, truongThieu, type LoaiDon } from '../shared/forms';
 
 declare global { interface Window { api: any } }
 const api = window.api;
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const $$ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => [...r.querySelectorAll(s)] as T[];
 
-type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'cite' | 'similar' | 'docs' | 'hoso' | 'runs' | 'settings' | 'about';
-const state = { view: 'chat' as View, convId: null as number | null, busy: false, theme: 'sang', settings: null as any };
-const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', cite: 'Kiểm tra trích dẫn', similar: 'Vụ án tương tự theo tình huống', docs: 'Phân tích tài liệu', hoso: 'Hồ sơ vụ việc', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
+type View = 'chat' | 'dashboard' | 'cases' | 'laws' | 'cite' | 'similar' | 'docs' | 'hoso' | 'research' | 'forms' | 'runs' | 'settings' | 'about';
+const state = { view: 'chat' as View, convId: null as number | null, busy: false, theme: 'sang', settings: null as any, ngay: '' };
+const TITLES: Record<View, string> = { chat: '', dashboard: 'Tổng quan', cases: 'Kho vụ án', laws: 'Kho điều luật', cite: 'Kiểm tra trích dẫn', similar: 'Vụ án tương tự theo tình huống', docs: 'Phân tích tài liệu', hoso: 'Hồ sơ vụ việc', research: 'Nghiên cứu sâu nhiều bước', forms: 'Mẫu đơn điền sẵn', runs: 'Trạng thái thu thập', settings: 'Cài đặt', about: 'Giới thiệu' };
 const NGUON: Record<string, string> = { anle: 'Án lệ – TANDTC', congbobanan: 'Công bố bản án', vbpl: 'vbpl.vn', vanbanchinhphu: 'vanban.chinhphu.vn', tat_ca: 'Tất cả nguồn' };
 
 const fmtTime = (iso: string) => { if (!iso) return 'chưa có'; const d = new Date(iso); return isNaN(+d) ? iso : d.toLocaleString('vi-VN', { hour12: false }); };
@@ -75,7 +76,7 @@ function nav(v: View) {
   $('#page-title').textContent = TITLES[v];
   $('#scope-wrap').style.display = v === 'chat' ? '' : 'none';
   closePanel();
-  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, cite: viewCite, similar: viewSimilar, docs: viewDocs, hoso: viewHoSo, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
+  ({ chat: viewChat, dashboard: viewDashboard, cases: viewCases, laws: viewLaws, cite: viewCite, similar: viewSimilar, docs: viewDocs, hoso: viewHoSo, research: viewResearch, forms: viewForms, runs: viewRuns, settings: viewSettings, about: viewAbout } as Record<View, () => void>)[v]();
 }
 
 function openPanel(title: string, html: string) { $('#panel-title').textContent = title; $('#panel-body').innerHTML = html; $('#panel').hidden = false; }
@@ -130,9 +131,10 @@ function answerHtml(a: any, id: number | null = null, fb?: any): string {
   const kn = a.kinh_nghiem.map((k: any, i: number) => `<div class="kn" data-card="kn" data-i="${i}" role="button" tabindex="0">“${esc(k.diem)}” <small>(${esc(k.so_hieu)}, ${esc(k.phan)}${k.ocr ? ', bản nhận dạng chữ OCR' : ''})</small></div>`).join('');
   const het = a.tat_ca_het_hieu_luc ? '<div class="banner bad" data-het-hieu-luc>⚠️ Mọi điều luật tìm được cho câu hỏi này đều đã hết hiệu lực. Không dùng các điều này làm căn cứ; hãy xem văn bản thay thế trên từng thẻ.</div>' : '';
   const kt = a.kiem_tra ? `<div class="hint kiem-tra" data-kiem-tra="${a.kiem_tra.khop}/${a.kiem_tra.tong}">✔ Đã đối chiếu ${a.kiem_tra.khop}/${a.kiem_tra.tong} trích dẫn với kho dữ liệu.</div>` : '';
-  return `${ctx}${het}<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>
+  const llmNote = a.llm_nhan ? `<div class="hint llm-nhan" data-llm-nhan="${esc(a.llm_nhan)}">🖥 Đoạn tóm tắt viết bởi ${esc(a.llm_nhan)}, chỉ từ các trích dẫn bên dưới.</div>` : a.llm_ghi_chu ? `<div class="hint llm-ghi-chu" data-llm-ghi-chu>ℹ️ ${esc(a.llm_ghi_chu)}</div>` : '';
+  return `${ctx}${het}<div class="sec"><h4>Căn cứ pháp luật</h4>${luat ? `<div class="cards">${luat}</div>` : '<div class="notfound">Không tìm thấy điều luật phù hợp trong kho dữ liệu.</div>'}</div>${thoiDiemHtml(a.thoi_diem)}
     <div class="sec"><h4>Vụ án tương tự <button class="btn mini" data-sim-from title="Tìm 5 vụ gần nhất theo tình huống, có đếm kết quả và vụ ngược chiều">🔎 5 vụ gần nhất theo tình huống</button></h4>${vu ? `<div class="cards">${vu}</div>` : '<div class="notfound">Không tìm thấy vụ án phù hợp trong kho dữ liệu với phạm vi đã chọn.</div>'}</div>
-    <div class="sec"><h4>Kinh nghiệm xử lý</h4>${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>${kt}${actionsHtml(id, fb)}`;
+    <div class="sec"><h4>Kinh nghiệm xử lý</h4>${llmNote}${sumMatch.trim() ? `<div class="md">${renderMarkdown(sumMatch)}</div>` : ''}${kn || '<div class="notfound">Chưa có đoạn “nội dung án lệ” hoặc “nhận định của Tòa” phù hợp trong kho dữ liệu.</div>'}</div>${kt}${actionsHtml(id, fb)}`;
 }
 
 /** Gắn sự kiện cho hàng thao tác, gợi ý hỏi lại và nút "Hỏi riêng câu này". */
@@ -161,7 +163,26 @@ function bindAnswer(root: HTMLElement, a: any, question: string) {
   }));
 }
 
+/* ---------- Luật theo thời điểm (bản 1.5.0) ---------- */
+const TD_TEN: Record<string, string> = { ap_dung: 'Áp dụng', chua_hieu_luc: 'Chưa có hiệu lực', het_hieu_luc: 'Đã hết hiệu lực', khong_ro: 'Không xác định được' };
+const TD_CLS: Record<string, string> = { ap_dung: 'ok', chua_hieu_luc: 'bad', het_hieu_luc: 'bad', khong_ro: 'unk' };
+const vnD = (iso: string) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : iso; };
+function tdItemHtml(k: any): string {
+  return `<div class="td-item" data-td-muc="${esc(k.muc)}" data-td-law="${k.law_id}"><div><span class="pill ${TD_CLS[k.muc] || 'unk'}">${esc(TD_TEN[k.muc] || k.muc)}</span> <b>${esc(k.dieu)}</b>${k.tieu_de ? '. ' + esc(k.tieu_de) : ''} — văn bản số ${esc(k.so_hieu)}</div>
+    <div class="hint">${esc(k.nhan)}</div>${(k.ghi_chu || []).map((g: string) => `<div class="td-note">⚠️ ${esc(g)}</div>`).join('')}
+    ${(k.tuong_ung || []).length ? `<div class="hint">Điều áp dụng vào ngày đó:</div><div class="cards">${k.tuong_ung.map((t: any) => `<button class="card" data-td-open="${t.id}"><div class="t">${esc(t.dieu)}${t.tieu_de ? '. ' + esc(t.tieu_de) : ''}</div><div class="m">${esc(t.ten_van_ban || 'Văn bản')} · số hiệu ${esc(t.so_hieu)}${t.phien_ban_cu ? ' · phiên bản cũ' : ''}</div><div class="m">${esc(t.cach_tim)}</div></button>`).join('')}</div>` : ''}
+    ${(k.sua_doi || []).map((x: any) => `<div class="td-sd" data-td-sd="${x.ap_dung === true ? 'ap_dung' : x.ap_dung === false ? 'sau' : 'khong_ro'}"><b>Văn bản sửa đổi số ${esc(x.so_hieu)}:</b> ${esc(x.ghi_chu)}<div class="quote">${esc(x.doan)}</div></div>`).join('')}</div>`;
+}
+function thoiDiemHtml(td: any): string {
+  if (!td) return '';
+  return `<div class="sec td" data-thoi-diem="${esc(td.ngay)}"><h4>📅 Luật tại thời điểm ${esc(vnD(td.ngay))}</h4><div class="hint">${esc(td.tom_tat)} Dựa trên ngày có hiệu lực ghi trên nguồn; thiếu dữ liệu thì ghi "không xác định được", không đoán.</div>${td.ket_qua.map(tdItemHtml).join('')}</div>`;
+}
+function bindTd(root: HTMLElement) {
+  root.querySelectorAll<HTMLElement>('[data-td-open]').forEach((b) => b.addEventListener('click', async (e) => { e.stopPropagation(); openLawPanel(await api.getLaw(Number(b.dataset.tdOpen))); }));
+}
+
 function bindCards(root: HTMLElement, a: any) {
+  bindTd(root);
   root.querySelectorAll<HTMLElement>('[data-card]').forEach((el) => el.addEventListener('click', () => {
     const i = Number(el.dataset.i);
     if (el.dataset.card === 'luat') {
@@ -182,7 +203,7 @@ function msgBot(inner: string) { return `<div class="msg bot"><div class="who"><
 async function viewChat() {
   const v = $('#view');
   v.innerHTML = `<div class="chat">${state.convId ? convBar() : ''}<div class="messages" id="messages"><div class="col" id="col"></div></div>
-    <div class="composer"><div class="box"><textarea id="q" rows="1" placeholder="Nhập câu hỏi về pháp luật, xét xử…" aria-label="Câu hỏi"></textarea><button class="send" id="send" aria-label="Gửi" title="Gửi" disabled>↑</button></div>
+    <div class="composer"><div class="when"><label title="Nhập ngày xảy ra sự việc để app chọn đúng văn bản có hiệu lực vào ngày đó">📅 Ngày xảy ra sự việc (tùy chọn) <input type="date" id="ngay-su-viec" value="${esc(state.ngay)}" min="1945-01-01" max="2100-12-31"></label>${state.ngay ? '<button class="btn mini" id="ngay-xoa">Bỏ ngày</button>' : ''}</div><div class="box"><textarea id="q" rows="1" placeholder="Nhập câu hỏi về pháp luật, xét xử…" aria-label="Câu hỏi"></textarea><button class="send" id="send" aria-label="Gửi" title="Gửi" disabled>↑</button></div>
     <div class="disclaimer">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</div></div></div>`;
   const col = $('#col');
   if (state.convId) {
@@ -205,6 +226,9 @@ async function viewChat() {
       <div class="suggest" id="suggest">${sug.map((s: any) => `<button data-q="${esc(s.cau_hoi)}" data-scope="${esc(s.pham_vi)}"><small>${esc(s.nhom)}</small>${esc(s.cau_hoi)}</button>`).join('') || '<div class="hint">Chưa đủ dữ liệu để gợi ý câu hỏi.</div>'}</div></div>`;
     $$('#suggest button').forEach((b) => b.addEventListener('click', () => { ($('#scope') as HTMLSelectElement).value = b.dataset.scope || 'tat_ca'; ask(b.dataset.q || ''); }));
   }
+  const nd = $<HTMLInputElement>('#ngay-su-viec');
+  nd.addEventListener('change', () => { state.ngay = /^\d{4}-\d{2}-\d{2}$/.test(nd.value) ? nd.value : ''; });
+  $('#ngay-xoa')?.addEventListener('click', () => { state.ngay = ''; nd.value = ''; ($('#ngay-xoa') as HTMLElement).remove(); });
   const ta = $<HTMLTextAreaElement>('#q'); const send = $<HTMLButtonElement>('#send');
   const sync = () => { send.disabled = !ta.value.trim() || state.busy; ta.style.height = 'auto'; ta.style.height = Math.min(180, ta.scrollHeight) + 'px'; };
   ta.addEventListener('input', sync);
@@ -240,7 +264,7 @@ async function ask(q: string, opts?: { khongNguCanh?: boolean }) {
   const done = new Promise<any>((resolve) => { const off2 = api.onDone((p: any) => { if (p.reqId === reqId) { off2(); resolve(p); } }); });
   try {
     const wasNew = !state.convId;
-    await api.ask(reqId, state.convId, q, ($('#scope') as HTMLSelectElement).value, opts);
+    await api.ask(reqId, state.convId, q, ($('#scope') as HTMLSelectElement).value, { ...(opts || {}), ...(state.ngay ? { ngay: state.ngay } : {}) });
     const p = await done;
     state.convId = p.convId;
     box.innerHTML = answerHtml(p.answer, p.tinNhanId);
@@ -474,10 +498,18 @@ function openLawPanel(l: any, ganDung = false) {
   const so = l.so_hieu_van_ban || l.so_hieu;
   const nd = `${ganDung ? '<p class="card w" style="cursor:default">Điều luật gần nhất, chưa đủ căn cứ để trả lời câu hỏi. Chỉ để tự xem thêm.</p>' : ''}<h3>${esc(l.dieu)}${l.tieu_de ? '. ' + esc(l.tieu_de) : ''}</h3><div class="hint">${esc(l.ten_van_ban || '')} · Số hiệu ${esc(so)}</div>
     <p>Hiệu lực: ${hlBadge(l.hieu_luc, l.tinh_trang_hieu_luc)}</p>${hlLinks(l.hieu_luc)}${l.canh_bao_hieu_luc ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_hieu_luc)}</p>` : ''}${l.canh_bao_ocr ? `<p class="card w" style="cursor:default">⚠️ ${esc(l.canh_bao_ocr)}</p>` : ocrNote(l.noi_dung || '')}
+    ${l.id ? `<div class="td-check"><label>📅 Áp dụng vào ngày <input type="date" data-td-date value="${esc(state.ngay)}" min="1945-01-01" max="2100-12-31"></label> <button class="btn mini" data-td-run>Xem</button><div data-td-out></div></div>` : ''}
     <h4>Nguyên văn</h4><div class="quote">${esc(stripOcr(l.noi_dung || l.trich || ''))}</div><h4>Nguồn</h4>${srcLink(l.nguon_url)}${l.id ? pinWidget('dieu_luat', l.id) : ''}`;
   openPanel(ganDung ? 'Điều luật gần đúng' : 'Điều luật', l.id ? panelTabs(nd) : nd);
   $('#panel-body').dataset.lawId = String(l.id || '');
   bindPins($('#panel-body'));
+  const tdBtn = $('#panel-body').querySelector<HTMLElement>('[data-td-run]');
+  tdBtn?.addEventListener('click', async () => {
+    const d = ($('#panel-body').querySelector('[data-td-date]') as HTMLInputElement).value; const out = $('#panel-body').querySelector('[data-td-out]') as HTMLElement;
+    if (!d) { out.innerHTML = '<div class="hint">Hãy chọn ngày.</div>'; return; }
+    const r = await api.lawAtDate(l.id, d);
+    out.innerHTML = r.ok ? tdItemHtml(r.ket_qua) : `<div class="hint err">${esc(r.error)}</div>`; bindTd(out);
+  });
   if (l.id) bindPanelTabs(async () => lawLinksHtml(await api.lawLinks(l.id)));
 }
 /** Panel vụ án dùng chung: Nội dung | Liên kết. */
@@ -653,6 +685,135 @@ async function viewRuns() {
   $('#run-now').addEventListener('click', async () => { await api.runIngest(); viewRuns(); });
 }
 
+/* ---------- Nghiên cứu sâu nhiều bước (bản 1.5.0) ---------- */
+const refsHtml = (ns: number[]) => ns.map((n) => `<a class="cite" data-cite="${n}" role="button" tabindex="0">[${n}]</a>`).join('');
+function researchHtml(id: number, b: any): string {
+  const steps = b.buoc.map((k: any) => `<div class="rs-step" data-rs-step="${k.buoc.so}" data-rs-found="${k.tim_thay ? 1 : 0}"><h4>Bước ${k.buoc.so}. ${esc(k.buoc.tieu_de)}</h4>
+    ${k.tim_thay ? `<ul>${k.diem.map((d: any) => `<li>${esc(d.text)} ${refsHtml(d.nguon)}</li>`).join('')}</ul>${k.ghi_chu ? `<div class="hint">${esc(k.ghi_chu)}</div>` : ''}` : `<div class="notfound">${esc(k.ghi_chu || 'Không tìm thấy.')}</div>`}</div>`).join('');
+  const kl = `<div class="sec rs-ket-luan" data-rs-ket-luan="${esc(b.ket_luan_che_do)}"><h4>Tổng hợp ${b.ket_luan_che_do === 'mo_hinh' ? `<span class="pill ok">viết bởi ${esc(b.mo_hinh)}, đã kiểm tra trích dẫn</span>` : '<span class="pill unk">ghép từ các phát hiện</span>'}</h4>
+    <ul>${b.ket_luan.map((d: any) => `<li>${esc(d.text)} ${refsHtml(d.nguon)}</li>`).join('')}</ul>${b.ghi_chu_mo_hinh ? `<div class="hint" data-rs-ghi-chu>ℹ️ ${esc(b.ghi_chu_mo_hinh)}</div>` : ''}</div>`;
+  const src = `<div class="sec"><h4>Nguồn (${b.nguon.length})</h4><ol class="rs-nguon">${b.nguon.map((s: any) => `<li data-nguon="${s.so}" data-kind="${s.kind}" data-ref-id="${s.id}" class="click" role="button" tabindex="0">${esc(s.nhan)} ${s.hieu_luc ? hlBadge(s.hieu_luc) : ''}</li>`).join('')}</ol></div>`;
+  return `<div class="rs-report" data-rs-id="${id}"><div class="rs-head"><b>${esc(b.cau_hoi)}</b>${b.ngay_su_viec ? ` · 📅 ${esc(vnD(b.ngay_su_viec))}` : ''}<div class="hint">Kế hoạch ${b.ke_hoach.length} bước (${b.lap_ke_hoach === 'mo_hinh' ? 'do mô hình đề xuất' : 'theo quy tắc'}) · ${fmtTime(b.tao_luc)}</div></div>
+    ${kl}${steps}${src}${thoiDiemHtml(b.thoi_diem)}
+    <div class="ans-actions"><button class="btn mini" data-rs-export="docx">⤓ Word</button><button class="btn mini" data-rs-export="pdf">⤓ PDF</button><span class="hint" id="rs-exp-msg" aria-live="polite"></span></div>
+    <div class="disclaimer">Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.</div></div>`;
+}
+function bindResearch(root: HTMLElement, id: number, b: any) {
+  bindTd(root);
+  const openSrc = async (n: number) => { const s = b.nguon[n - 1]; if (!s) return; if (s.kind === 'luat') openLawPanel(await api.getLaw(s.id)); else openCasePanel(s.id); };
+  root.querySelectorAll<HTMLElement>('[data-cite]').forEach((a) => a.addEventListener('click', () => openSrc(Number(a.dataset.cite))));
+  root.querySelectorAll<HTMLElement>('[data-nguon]').forEach((a) => a.addEventListener('click', () => openSrc(Number(a.dataset.nguon))));
+  root.querySelectorAll<HTMLElement>('[data-rs-export]').forEach((x) => x.addEventListener('click', async () => {
+    const m = $('#rs-exp-msg'); m.textContent = 'Đang xuất…';
+    const r = await api.exportResearch(id, x.dataset.rsExport);
+    m.textContent = r.ok ? `Đã lưu: ${r.file}` : r.canceled ? '' : (r.error || 'Không xuất được tệp.'); if (r.ok) m.dataset.file = r.file;
+  }));
+}
+async function loadResearchList() {
+  const ls = await api.listResearch();
+  $('#rs-list').innerHTML = ls.length ? `<table class="grid"><tbody>${ls.map((r: any) => `<tr class="click" data-rs-open="${r.id}"><td>${esc(r.cau_hoi)}${r.ngay_su_viec ? ` <span class="hint">· 📅 ${esc(vnD(r.ngay_su_viec))}</span>` : ''}</td><td style="width:160px">${fmtTime(r.tao_luc)}</td><td style="width:40px"><button class="icon-btn" data-rs-del="${r.id}" title="Xóa báo cáo" aria-label="Xóa báo cáo">🗑</button></td></tr>`).join('')}</tbody></table>` : '<div class="hint">Chưa có báo cáo nào.</div>';
+  $$('[data-rs-open]').forEach((tr) => tr.addEventListener('click', async (e) => {
+    if ((e.target as HTMLElement).dataset.rsDel) { await api.deleteResearch(Number((e.target as HTMLElement).dataset.rsDel)); loadResearchList(); return; }
+    const r = await api.getResearch(Number(tr.dataset.rsOpen)); if (!r) return;
+    $('#rs-result').innerHTML = researchHtml(r.id, r.bao_cao); bindResearch($('#rs-result'), r.id, r.bao_cao); $('#rs-result').scrollIntoView();
+  }));
+}
+async function viewResearch() {
+  $('#view').innerHTML = `<div class="page research"><p class="hint">Dành cho câu hỏi phức tạp, nhiều vấn đề. App lập kế hoạch 3–6 bước, tra từng bước trong kho trên máy, rồi viết báo cáo có trích dẫn đánh số. Mọi trích dẫn trỏ về điều luật, vụ án có trong kho. Nếu đã bật mô hình trong Cài đặt, mô hình giúp lập kế hoạch và viết phần tổng hợp; phần tổng hợp phải qua kiểm tra trích dẫn.</p>
+    <textarea id="rs-q" rows="4" placeholder="Ví dụ: Hàng xóm xây tường lấn sang đất nhà tôi từ năm 2018. Tôi muốn khởi kiện thì còn thời hiệu không và nộp đơn ở tòa nào?" aria-label="Câu hỏi nghiên cứu"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap"><select id="rs-scope" aria-label="Phạm vi">${LINH_VUC.map((x) => `<option value="${x.id}">${esc(x.ten)}</option>`).join('')}</select>
+    <label class="hint">📅 Ngày xảy ra sự việc (tùy chọn) <input type="date" id="rs-ngay" value="${esc(state.ngay)}" min="1945-01-01" max="2100-12-31"></label>
+    <button class="btn primary" id="rs-run">Bắt đầu nghiên cứu</button><span class="hint" id="rs-msg" aria-live="polite"></span></div>
+    <ol id="rs-plan" class="rs-plan"></ol><div id="rs-result"></div><h3 style="margin-top:18px">Báo cáo đã lưu</h3><div id="rs-list"></div></div>`;
+  loadResearchList();
+  let reqId = '';
+  const off = api.onResearch((p: any) => {
+    if (p.reqId !== reqId || !document.body.contains($('#rs-plan'))) return;
+    if (p.ke_hoach) $('#rs-plan').innerHTML = p.ke_hoach.map((s: any) => `<li data-plan-step="${s.so}" data-state="cho">${esc(s.tieu_de)}</li>`).join('');
+    if (p.buoc) $$('#rs-plan [data-plan-step]').forEach((li) => { const n = Number(li.dataset.planStep); li.dataset.state = n < p.buoc ? 'xong' : n === p.buoc ? 'dang' : 'cho'; });
+    $('#rs-msg').textContent = p.trang_thai || '';
+  });
+  $('#rs-run').addEventListener('click', async () => {
+    const q = ($('#rs-q') as HTMLTextAreaElement).value.trim(); if (!q) { $('#rs-msg').textContent = 'Hãy nhập câu hỏi.'; return; }
+    const ngay = ($('#rs-ngay') as HTMLInputElement).value;
+    reqId = Math.random().toString(36).slice(2); ($('#rs-run') as HTMLButtonElement).disabled = true; $('#rs-result').innerHTML = ''; $('#rs-plan').innerHTML = '';
+    try {
+      const r = await api.runResearch(reqId, q, ($('#rs-scope') as HTMLSelectElement).value, ngay);
+      if (!r.ok) { $('#rs-msg').textContent = r.error || 'Không chạy được.'; return; }
+      $$('#rs-plan [data-plan-step]').forEach((li) => { li.dataset.state = 'xong'; });
+      $('#rs-msg').textContent = 'Xong.'; $('#rs-result').dataset.done = '1';
+      $('#rs-result').innerHTML = researchHtml(r.id, r.bao_cao); bindResearch($('#rs-result'), r.id, r.bao_cao); loadResearchList();
+    } catch (e: any) { $('#rs-msg').textContent = 'Lỗi: ' + (e?.message || e); }
+    finally { ($('#rs-run') as HTMLButtonElement).disabled = false; }
+  });
+  const obs = new MutationObserver(() => { if (!document.body.contains($('#rs-plan'))) { off(); obs.disconnect(); } });
+  obs.observe($('#view'), { childList: true });
+}
+
+/* ---------- Mẫu đơn điền sẵn (bản 1.5.0) ---------- */
+const formState = { loai: 'khoi_kien' as LoaiDon, id: null as number | null, data: {} as Record<string, string> };
+function formPreviewHtml(loai: LoaiDon, d: Record<string, string>): string {
+  return dongDon(loai, d).map((l) => `<div class="fl ${l.can || ''}${l.dam ? ' b' : ''}${l.nghieng ? ' i' : ''}${l.thut ? ' in' : ''}">${esc(l.t)}</div>`).join('');
+}
+async function viewForms() {
+  const L = formState.loai; const m = MAU_DON[L];
+  const [info, hs, docs, drafts] = await Promise.all([api.formInfo(L), api.listHoSo(), api.listDocuments(), api.listForms()]);
+  const field = (t: any) => {
+    const val = esc(formState.data[t.id] || '');
+    const inp = t.kieu === 'ngay' ? `<input type="date" data-f="${t.id}" value="${val}">` : t.kieu === 'chon' ? `<select data-f="${t.id}"><option value="">— chọn —</option>${t.lua_chon.map((o: string) => `<option${formState.data[t.id] === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+      : t.nhieu_dong ? `<textarea data-f="${t.id}" rows="3" placeholder="${esc(t.goi_y)}">${val}</textarea>` : `<input type="text" data-f="${t.id}" value="${val}" placeholder="${esc(t.goi_y)}">`;
+    return `<label class="ff">${t.so ? `<span class="hint">(${t.so})</span> ` : ''}${esc(t.nhan)}${t.bat_buoc ? ' <span class="req" title="Bắt buộc">*</span>' : ''}${inp}</label>`;
+  };
+  const cc = info.can_cu;
+  $('#view').innerHTML = `<div class="page forms-page"><div class="tabs">${(['khoi_kien', 'khang_cao'] as LoaiDon[]).map((x) => `<button data-loai="${x}" class="${x === L ? 'active' : ''}">${esc(MAU_DON[x].ten)}</button>`).join('')}</div>
+    <div class="banner mau" data-luu-y>⚠️ ${esc(LUU_Y_DON)}</div>
+    <div class="filters"><select id="fm-hoso" aria-label="Hồ sơ vụ việc"><option value="">Điền từ hồ sơ vụ việc…</option>${hs.map((h: any) => `<option value="${h.id}">${esc(h.ten)}</option>`).join('')}</select>
+      ${L === 'khang_cao' ? `<select id="fm-tailieu" aria-label="Bản án đã phân tích"><option value="">Lấy số, ngày bản án từ tài liệu đã phân tích…</option>${docs.map((d: any) => `<option value="${d.id}">${esc(d.ten_tep)}</option>`).join('')}</select>` : ''}
+      <button class="btn" id="fm-prefill">Điền sẵn</button><span class="hint" id="fm-prefill-msg" aria-live="polite"></span></div>
+    <div class="forms-grid"><form class="form" id="fm-form" onsubmit="return false"><label class="ff">Tên bản nháp<input type="text" id="fm-ten" value="${esc(String(formState.data.__ten || m.ten))}"></label>${m.truong.map(field).join('')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="fm-save">Lưu bản nháp</button><button type="button" class="btn primary" id="fm-export">⤓ Xuất Word</button><button type="button" class="btn" id="fm-new">Đơn mới</button></div>
+      <div class="hint" id="fm-msg" aria-live="polite"></div></form>
+      <div><h4>Xem trước <span class="hint">(${esc(m.mau_so)})</span></h4><div class="form-preview" id="fm-preview">${formPreviewHtml(L, formState.data)}</div>
+      <h4>Căn cứ trong kho</h4><div id="fm-cancu" data-can-cu="${cc.co.map((c: any) => c.dieu).join(',')}">${cc.co.map((c: any) => `<button class="card" data-fm-law="${c.id}"><div class="t">${esc(c.dieu)}${c.tieu_de ? '. ' + esc(c.tieu_de) : ''}</div><div class="m">${esc(c.ten_van_ban)} · số hiệu ${esc(c.so_hieu)}</div><div class="m">${esc(cut(c.trich, 220))}</div></button>`).join('')}
+        ${cc.thieu.length ? `<div class="hint" data-can-cu-thieu>Kho chưa có ${esc(cc.thieu.join(', '))} Bộ luật Tố tụng dân sự; anh/chị tự đối chiếu văn bản chính thức.</div>` : ''}</div></div></div>
+    <h3 style="margin-top:18px">Bản nháp đã lưu</h3><div id="fm-list">${formListHtml(drafts)}</div></div>`;
+  const collect = () => { const d: Record<string, string> = {}; $$<HTMLInputElement>('[data-f]').forEach((el) => { d[el.dataset.f!] = el.value; }); d.__ten = ($('#fm-ten') as HTMLInputElement).value; formState.data = d; return d; };
+  const strip = (d: Record<string, string>) => { const o = { ...d }; delete o.__ten; return o; };
+  $('#fm-form').addEventListener('input', () => { $('#fm-preview').innerHTML = formPreviewHtml(L, collect()); });
+  $$('[data-loai]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.loai === L) return; formState.loai = b.dataset.loai as LoaiDon; formState.id = null; formState.data = {}; viewForms(); }));
+  $$('[data-fm-law]').forEach((b) => b.addEventListener('click', async () => openLawPanel(await api.getLaw(Number(b.dataset.fmLaw)))));
+  $('#fm-prefill').addEventListener('click', async () => {
+    const hoSoId = Number(($('#fm-hoso') as HTMLSelectElement).value) || null; const taiLieuId = Number(($('#fm-tailieu') as HTMLSelectElement | null)?.value || 0) || null;
+    if (!hoSoId && !taiLieuId) { $('#fm-prefill-msg').textContent = 'Hãy chọn hồ sơ hoặc tài liệu.'; return; }
+    const r = await api.formPrefill(L, { hoSoId, taiLieuId }); const cur = collect();
+    for (const [k, val] of Object.entries(r.du_lieu as Record<string, string>)) if (!String(cur[k] || '').trim()) { const el = $(`[data-f="${k}"]`) as HTMLInputElement | null; if (el) el.value = val; }
+    $('#fm-preview').innerHTML = formPreviewHtml(L, collect());
+    $('#fm-prefill-msg').textContent = r.ghi_chu.join(' ') || 'Không có thông tin để điền.'; $('#fm-prefill-msg').dataset.done = '1';
+  });
+  $('#fm-save').addEventListener('click', async () => { const d = collect(); const r = await api.saveForm(formState.id, L, d.__ten, strip(d)); if (r.ok) { formState.id = r.id; renderFormList(); } $('#fm-msg').textContent = r.ok ? 'Đã lưu bản nháp trên máy.' : r.error; });
+  $('#fm-export').addEventListener('click', async () => {
+    const d = collect(); $('#fm-msg').textContent = 'Đang xuất…';
+    const r = await api.exportForm(formState.id, L, d.__ten, strip(d)); formState.id = r.id || formState.id;
+    const thieu = truongThieu(L, strip(d));
+    $('#fm-msg').textContent = r.ok ? `Đã lưu: ${r.file}.${thieu.length ? ` Mục bắt buộc còn trống: ${thieu.join('; ')}.` : ''} Anh/chị tự kiểm tra, ký và nộp.` : r.canceled ? '' : (r.error || 'Không xuất được tệp.');
+    if (r.ok) $('#fm-msg').dataset.file = r.file;
+    renderFormList();
+  });
+  $('#fm-new').addEventListener('click', () => { formState.id = null; formState.data = {}; viewForms(); });
+  bindFormList();
+}
+function bindFormList() {
+  $$('[data-fm-open]').forEach((tr) => tr.addEventListener('click', async (e) => {
+    const del = (e.target as HTMLElement).dataset.fmDel; if (del) { await api.deleteForm(Number(del)); if (formState.id === Number(del)) { formState.id = null; formState.data = {}; } viewForms(); return; }
+    const f = await api.getForm(Number(tr.dataset.fmOpen)); if (!f) return;
+    formState.loai = f.loai === 'khang_cao' ? 'khang_cao' : 'khoi_kien'; formState.id = f.id; formState.data = { ...f.du_lieu, __ten: f.ten }; viewForms();
+  }));
+}
+function formListHtml(drafts: any[]): string {
+  return drafts.length ? `<table class="grid"><tbody>${drafts.map((d: any) => `<tr class="click" data-fm-open="${d.id}"><td>${esc(d.ten)}</td><td>${esc(MAU_DON[(d.loai === 'khang_cao' ? 'khang_cao' : 'khoi_kien') as LoaiDon].ten)}</td><td style="width:160px">${fmtTime(d.cap_nhat_luc)}</td><td style="width:40px"><button class="icon-btn" data-fm-del="${d.id}" title="Xóa bản nháp" aria-label="Xóa bản nháp">🗑</button></td></tr>`).join('')}</tbody></table>` : '<div class="hint">Chưa có bản nháp nào.</div>';
+}
+async function renderFormList() { const el = $('#fm-list'); if (!el) return; el.innerHTML = formListHtml(await api.listForms()); bindFormList(); }
+
 /* ---------- Cài đặt ---------- */
 async function viewSettings() {
   const s = await api.getSettings(); state.settings = s;
@@ -661,23 +822,44 @@ async function viewSettings() {
     <label class="row"><input type="checkbox" id="s-tray" ${s.chay_nen_khay ? 'checked' : ''}> Chạy nền ở khay hệ thống khi đóng cửa sổ</label>
     <label class="row"><input type="checkbox" id="s-boot" ${s.khoi_dong_cung_windows ? 'checked' : ''}> Khởi động cùng Windows</label>
     <label class="row"><input type="checkbox" id="s-dark" ${s.giao_dien === 'toi' ? 'checked' : ''}> Giao diện tối</label>
-    <h3 style="margin:8px 0 0">Cấu hình LLM (tùy chọn)</h3>
-    <div class="hint">Không có API key, ứng dụng vẫn trả lời bằng tìm kiếm cục bộ, kể cả khi không có mạng. LLM chỉ viết đoạn tóm tắt từ các trích dẫn đã tìm được.</div>
-    <label>Nhà cung cấp<select id="s-prov"><option value="none">Không dùng</option><option value="openai">OpenAI hoặc tương thích OpenAI</option><option value="anthropic">Anthropic</option></select></label>
-    <label>Tên model<input type="text" id="s-model" value="${esc(s.llm_model)}" placeholder="Để trống để dùng mặc định"></label>
+    <h3 style="margin:8px 0 0">Mô hình viết tóm tắt (tùy chọn)</h3>
+    <div class="hint">Không bật mô hình, ứng dụng vẫn trả lời bằng tìm kiếm trên máy, kể cả khi không có mạng. Mô hình chỉ viết đoạn tóm tắt từ các trích dẫn đã tìm được, và giúp nghiên cứu sâu lập kế hoạch.</div>
+    <label>Nhà cung cấp<select id="s-prov"><option value="none">Không dùng</option><option value="ollama">Ollama trên máy (không cần mạng, dữ liệu không rời máy)</option><option value="openai">OpenAI hoặc tương thích OpenAI (qua Internet)</option><option value="anthropic">Anthropic (qua Internet)</option></select></label>
+    <div id="s-ollama" class="card" style="cursor:default" hidden><b>Ollama trên máy</b>
+      <div class="hint">Cần cài Ollama (trang ollama.com) và tải một mô hình, ví dụ gõ lệnh <code>ollama pull qwen2.5:7b</code>. Máy nên có khoảng 16 GB RAM. Ứng dụng chỉ gọi Ollama ở máy này (127.0.0.1); câu hỏi và trích dẫn không gửi ra Internet.</div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><button type="button" class="btn" id="s-ollama-check">Kiểm tra Ollama</button><span class="hint" id="s-ollama-status" aria-live="polite"></span></div>
+      <div id="s-ollama-models"></div></div>
+    <label>Tên model<input type="text" id="s-model" value="${esc(s.llm_model)}" placeholder="Để trống để dùng mặc định" list="s-model-list"><datalist id="s-model-list"></datalist></label>
     <label>Địa chỉ API (tùy chọn)<input type="text" id="s-base" value="${esc(s.llm_base_url)}" placeholder="Để trống để dùng mặc định"></label>
-    <label>API key<input type="password" id="s-key" placeholder="${s.co_api_key ? 'Đã lưu trong Windows Credential Manager' : 'Chưa có'}" autocomplete="off"></label>
-    <div class="hint">API key được lưu trong Windows Credential Manager, không lưu trong file hay cơ sở dữ liệu.</div>
+    <div id="s-key-row"><label>API key<input type="password" id="s-key" placeholder="${s.co_api_key ? 'Đã lưu trong Windows Credential Manager' : 'Chưa có'}" autocomplete="off"></label>
+    <div class="hint">API key được lưu trong Windows Credential Manager, không lưu trong file hay cơ sở dữ liệu.</div></div>
     <div style="display:flex;gap:8px"><button type="button" class="btn primary" id="s-save">Lưu cài đặt</button><button type="button" class="btn" id="s-delkey">Xóa API key</button></div>
     <div id="s-msg" class="hint"></div></form></div>`;
   ($('#s-prov') as HTMLSelectElement).value = s.llm_provider;
+  const syncProv = () => {
+    const p = ($('#s-prov') as HTMLSelectElement).value; const ol = p === 'ollama';
+    $('#s-ollama').hidden = !ol; $('#s-key-row').hidden = ol || p === 'none'; ($('#s-delkey') as HTMLElement).hidden = ol || p === 'none';
+    ($('#s-base') as HTMLInputElement).placeholder = ol ? 'http://127.0.0.1:11434' : 'Để trống để dùng mặc định';
+    ($('#s-model') as HTMLInputElement).placeholder = ol ? 'qwen2.5:7b' : 'Để trống để dùng mặc định';
+  };
+  syncProv(); $('#s-prov').addEventListener('change', syncProv);
+  $('#s-ollama-check').addEventListener('click', async () => {
+    const st = $('#s-ollama-status'); st.textContent = 'Đang kiểm tra…';
+    const r = await api.checkOllama(($('#s-base') as HTMLInputElement).value.trim());
+    st.dataset.ok = r.ok ? '1' : '0';
+    st.textContent = r.ok ? `Ollama đang chạy. ${r.models.length ? `Đã có ${r.models.length} mô hình.` : `Chưa có mô hình nào: gõ lệnh ollama pull ${r.mo_hinh_goi_y}.`}` : r.error;
+    $('#s-model-list').innerHTML = r.models.map((m: string) => `<option value="${esc(m)}">`).join('');
+    $('#s-ollama-models').innerHTML = r.models.length ? `<div class="chips">${r.models.map((m: string) => `<button type="button" class="chip" data-model="${esc(m)}">${esc(m)}</button>`).join('')}</div><div class="hint">Bấm để chọn mô hình.</div>` : '';
+    $$('[data-model]').forEach((b) => b.addEventListener('click', () => { ($('#s-model') as HTMLInputElement).value = b.dataset.model || ''; }));
+  });
   $('#s-dark').addEventListener('change', async (e) => { const t = (e.target as HTMLInputElement).checked ? 'toi' : 'sang'; setTheme(t); await api.setSettings({ giao_dien: t }); });
   $('#s-save').addEventListener('click', async () => {
     const prov = ($('#s-prov') as HTMLSelectElement).value;
-    await api.setSettings({ gio_cap_nhat: ($('#s-time') as HTMLInputElement).value, chay_nen_khay: ($('#s-tray') as HTMLInputElement).checked, khoi_dong_cung_windows: ($('#s-boot') as HTMLInputElement).checked, llm_provider: prov, llm_model: ($('#s-model') as HTMLInputElement).value.trim(), llm_base_url: ($('#s-base') as HTMLInputElement).value.trim() });
+    const r = await api.setSettings({ gio_cap_nhat: ($('#s-time') as HTMLInputElement).value, chay_nen_khay: ($('#s-tray') as HTMLInputElement).checked, khoi_dong_cung_windows: ($('#s-boot') as HTMLInputElement).checked, llm_provider: prov, llm_model: ($('#s-model') as HTMLInputElement).value.trim(), llm_base_url: ($('#s-base') as HTMLInputElement).value.trim() });
+    if (r.loi) { $('#s-msg').textContent = r.loi; return; }
     const key = ($('#s-key') as HTMLInputElement).value;
     let msg = 'Đã lưu cài đặt.';
-    if (key && prov !== 'none') { const r = await api.setApiKey(prov, key); msg = r.ok ? 'Đã lưu cài đặt và API key vào Windows Credential Manager.' : r.error; }
+    if (key && prov !== 'none' && prov !== 'ollama') { const k = await api.setApiKey(prov, key); msg = k.ok ? 'Đã lưu cài đặt và API key vào Windows Credential Manager.' : k.error; }
     $('#s-msg').textContent = msg; ($('#s-key') as HTMLInputElement).value = '';
   });
   $('#s-delkey').addEventListener('click', async () => { const prov = ($('#s-prov') as HTMLSelectElement).value; const r = await api.setApiKey(prov, ''); $('#s-msg').textContent = r.ok ? 'Đã xóa API key.' : r.error; });

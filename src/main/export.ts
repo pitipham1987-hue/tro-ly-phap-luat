@@ -3,6 +3,8 @@
 // Nội dung: câu hỏi, 3 phần trả lời, bảng trích dẫn có link nguồn, ngày cập nhật dữ liệu, dòng "chỉ để tham khảo".
 import type { AgentAnswer } from '../shared/types';
 import { tenPhamVi } from '../shared/scope';
+import { vnDate, type ThoiDiem } from '../retrieval/timepoint';
+import type { BaoCaoNC } from '../agent/research';
 
 export const DISCLAIMER = 'Thông tin chỉ để tham khảo, không thay thế tư vấn pháp lý chính thức.';
 
@@ -56,8 +58,45 @@ export function blocksOf(doc: ExportDoc): Block[] {
       ],
     });
     if (a.kiem_tra) b.push({ k: 'p', t: `Đã đối chiếu ${a.kiem_tra.khop}/${a.kiem_tra.tong} trích dẫn với kho dữ liệu.` });
+    if (a.llm_nhan) b.push({ k: 'p', t: `Đoạn tóm tắt viết bởi ${a.llm_nhan}, chỉ từ các trích dẫn trên.` });
+    if (a.thoi_diem) b.push(...thoiDiemBlocks(a.thoi_diem));
   });
   b.push({ k: 'note', t: DISCLAIMER });
+  return b;
+}
+
+/** Khối "Luật tại thời điểm" (bản 1.5.0). */
+export function thoiDiemBlocks(td: ThoiDiem): Block[] {
+  const b: Block[] = [{ k: 'h3', t: `Luật tại thời điểm ${vnDate(td.ngay)}` }, { k: 'p', t: td.tom_tat }];
+  for (const k of td.ket_qua) {
+    b.push({ k: 'li', t: `${k.dieu}${k.tieu_de ? '. ' + k.tieu_de : ''} — văn bản số ${k.so_hieu}: ${k.nhan}` });
+    for (const g of k.ghi_chu) b.push({ k: 'note', t: g });
+    for (const t of k.tuong_ung) { b.push({ k: 'p', t: `Điều áp dụng vào ngày đó: ${t.dieu}${t.tieu_de ? '. ' + t.tieu_de : ''} — ${t.ten_van_ban || 'văn bản'} số ${t.so_hieu} (${t.cach_tim.toLowerCase()})` }); b.push({ k: 'quote', t: t.trich.length > 1200 ? t.trich.slice(0, 1200) + '…' : t.trich }); }
+    for (const s of k.sua_doi) { b.push({ k: 'p', t: `Văn bản sửa đổi số ${s.so_hieu}: ${s.ghi_chu}` }); b.push({ k: 'quote', t: s.doan }); }
+  }
+  return b;
+}
+
+/** Báo cáo nghiên cứu sâu (bản 1.5.0): kế hoạch, từng bước, tổng hợp, bảng nguồn đánh số. */
+export function researchBlocks(r: BaoCaoNC): Block[] {
+  const ref = (ns: number[]) => ns.map((n) => `[${n}]`).join('');
+  const b: Block[] = [{ k: 'h2', t: `Câu hỏi: ${r.cau_hoi}` }];
+  if (r.pham_vi && r.pham_vi !== 'tat_ca') b.push({ k: 'p', t: `Phạm vi: ${tenPhamVi(r.pham_vi)}` });
+  if (r.ngay_su_viec) b.push({ k: 'p', t: `Ngày xảy ra sự việc: ${vnDate(r.ngay_su_viec)}` });
+  b.push({ k: 'h3', t: `Kế hoạch ${r.ke_hoach.length} bước (${r.lap_ke_hoach === 'mo_hinh' ? 'do mô hình đề xuất' : 'theo quy tắc'})` });
+  for (const s of r.ke_hoach) b.push({ k: 'li', t: `${s.so}. ${s.tieu_de}` });
+  for (const k of r.buoc) {
+    b.push({ k: 'h3', t: `Bước ${k.buoc.so}. ${k.buoc.tieu_de}` });
+    if (!k.tim_thay) b.push({ k: 'p', t: k.ghi_chu || 'Không tìm thấy.' });
+    for (const d of k.diem) b.push({ k: 'li', t: `${d.text} ${ref(d.nguon)}`.trim() });
+    if (k.tim_thay && k.ghi_chu) b.push({ k: 'note', t: k.ghi_chu });
+  }
+  b.push({ k: 'h3', t: r.ket_luan_che_do === 'mo_hinh' ? `Tổng hợp (viết bởi ${r.mo_hinh}, đã kiểm tra trích dẫn)` : 'Tổng hợp (ghép từ các phát hiện)' });
+  for (const d of r.ket_luan) b.push({ k: 'li', t: `${d.text} ${ref(d.nguon)}`.trim() });
+  if (r.ghi_chu_mo_hinh) b.push({ k: 'note', t: r.ghi_chu_mo_hinh });
+  if (r.thoi_diem) b.push(...thoiDiemBlocks(r.thoi_diem));
+  b.push({ k: 'h3', t: 'Nguồn' });
+  b.push({ k: 'table', head: ['Số', 'Trích dẫn', 'Hiệu lực', 'Nguồn'], rows: r.nguon.map((s) => ({ cells: [`[${s.so}]`, s.nhan, s.hieu_luc?.nhan || '—', s.nguon_url || 'Thiếu link nguồn'], link: s.nguon_url })) });
   return b;
 }
 

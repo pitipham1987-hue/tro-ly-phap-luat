@@ -163,9 +163,10 @@ export async function* answerStream(rt: Retrievers, question: string, scope: Pha
       const sum = await llm.summarize(question, a);
       if (sum && !/Không đủ căn cứ/i.test(sum) && llmTextIsGrounded(sum, a)) {
         md = md.replace('### Kinh nghiệm xử lý', `### Kinh nghiệm xử lý\n${sum.trim()}\n\n*Các trích dẫn nguyên văn:*`);
-        a.che_do = 'llm';
-      }
-    } catch { /* dùng chế độ cục bộ */ }
+        a.che_do = 'llm'; a.llm_nhan = llm.nhan;
+      } else if (sum && !/Không đủ căn cứ/i.test(sum)) a.llm_ghi_chu = `Đoạn tóm tắt của ${llm.nhan} nêu điều luật hoặc số hiệu không có trong trích dẫn nên không dùng.`;
+      else a.llm_ghi_chu = `${llm.nhan} báo không đủ căn cứ để tóm tắt.`;
+    } catch (e: any) { a.llm_ghi_chu = `${llm.nhan} không trả lời được (${String(e?.message || e).slice(0, 100)}); dùng tìm kiếm cục bộ.`; }
   }
   a.markdown = md;
   // Stream từng chữ

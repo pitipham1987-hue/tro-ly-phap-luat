@@ -4,7 +4,12 @@ import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { answerStream } from '../agent/agent';
-import { makeLlm, type LlmConfig, type LlmProvider } from '../agent/llm';
+import { checkOllama, isLocalUrl, makeLlm, ollamaBase, OLLAMA_DEFAULT_MODEL, type LlmClient, type LlmConfig, type LlmProvider } from '../agent/llm';
+import { nghienCuu, type BaoCaoNC } from '../agent/research';
+import { isIsoDate, taiThoiDiem, thoiDiemCua } from '../retrieval/timepoint';
+import { buildFormDocx, canCuDon, dienSan, sachDuLieu, saveDraft } from './forms';
+import { MAU_DON, truongThieu, type LoaiDon } from '../shared/forms';
+import { researchBlocks } from './export';
 import { runIngest } from '../ingest/runner';
 import { PoliteFetcher } from '../ingest/http';
 import { createOcr, findOcrLangDir } from '../ingest/ocr';
@@ -81,6 +86,22 @@ function settings() {
     llm_base_url: db.setting('llm_base_url') || '',
     giao_dien: db.setting('giao_dien') || 'sang',
   };
+}
+
+/** Mô hình đang cấu hình, nếu dùng được ngay. Ollama: kiểm tra đang chạy và đã có mô hình; dịch vụ qua Internet: cần mạng. */
+async function currentLlm(): Promise<{ llm: LlmClient | null; ghi_chu: string }> {
+  const s = settings();
+  const cfg: LlmConfig = { provider: s.llm_provider, model: s.llm_model, baseUrl: s.llm_base_url };
+  if (cfg.provider === 'none') return { llm: null, ghi_chu: '' };
+  if (cfg.provider === 'ollama') {
+    const st = await checkOllama(cfg.baseUrl, 1500);
+    if (!st.ok) return { llm: null, ghi_chu: `${st.error} Đã trả lời bằng tìm kiếm cục bộ.` };
+    const model = cfg.model || OLLAMA_DEFAULT_MODEL;
+    if (!st.models.some((m) => m === model || m === model + ':latest')) return { llm: null, ghi_chu: `Ollama chưa có mô hình ${model}${st.models.length ? ` (đang có: ${st.models.slice(0, 4).join(', ')})` : ''}. Đã trả lời bằng tìm kiếm cục bộ.` };
+    return { llm: makeLlm(cfg, null), ghi_chu: '' };
+  }
+  if (!(await online())) return { llm: null, ghi_chu: '' };
+  return { llm: makeLlm(cfg, getApiKey(cfg.provider)), ghi_chu: '' };
 }
 
 function send(ch: string, payload: unknown) { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); }
@@ -254,6 +275,9 @@ function ipc() {
   h('settings:get', () => ({ ...settings(), co_api_key: hasApiKey(settings().llm_provider) }));
   h('settings:set', (p: Record<string, unknown>) => {
     const allowed = ['gio_cap_nhat', 'chay_nen_khay', 'khoi_dong_cung_windows', 'llm_provider', 'llm_model', 'llm_base_url', 'giao_dien'];
+    if (p && 'llm_provider' in p && !['none', 'openai', 'anthropic', 'ollama'].includes(String(p.llm_provider))) return { ...settings(), loi: 'Nhà cung cấp không hợp lệ.' };
+    // Ollama chỉ ở máy này: không lưu địa chỉ ngoài máy (giữ cam kết dữ liệu không rời máy).
+    if (p && String(p.llm_provider ?? settings().llm_provider) === 'ollama' && 'llm_base_url' in p && String(p.llm_base_url || '').trim() && !isLocalUrl(ollamaBase(String(p.llm_base_url)))) return { ...settings(), loi: 'Địa chỉ Ollama phải là máy này (http://127.0.0.1:11434 hoặc http://localhost:11434).' };
     for (const [k, v] of Object.entries(p || {})) {
       if (!allowed.includes(k)) continue;
       if (k === 'gio_cap_nhat' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) continue;
@@ -261,6 +285,58 @@ function ipc() {
       if (k === 'khoi_dong_cung_windows') applyLoginItem(!!v);
     }
     return settings();
+  });
+  h('llm:checkOllama', async (url?: string) => {
+    const st = await checkOllama(String(url || settings().llm_base_url || ''), 3000);
+    return { ...st, mo_hinh_goi_y: OLLAMA_DEFAULT_MODEL };
+  });
+  /* Nghiên cứu sâu nhiều bước */
+  h('research:run', async (reqId: string, question: string, scope: PhamVi, ngay?: string) => {
+    const q = String(question || '').trim().slice(0, 2000); if (!q) return { ok: false, error: 'Hãy nhập câu hỏi.' };
+    const sc: PhamVi = PHAM_VI_IDS.includes(scope) ? scope : 'tat_ca';
+    const d = ngay && isIsoDate(String(ngay)) ? String(ngay) : '';
+    const { llm, ghi_chu } = await currentLlm();
+    const emb = await embedder().catch(() => null); const gate = emb ? await domainGate() : null;
+    try {
+      const bc = await nghienCuu(rt, q, { scope: sc, ngay: d, llm,
+        embed: emb && rt.hasVectors ? async (t) => (await emb.embed([t], 'query'))[0] : null,
+        domain: gate ? (qv) => gate.score(qv) : null,
+        onProgress: (p) => send('research:progress', { reqId, ...p }) });
+      if (!bc.ghi_chu_mo_hinh && ghi_chu) bc.ghi_chu_mo_hinh = ghi_chu;
+      db.run('INSERT INTO nghien_cuu (cau_hoi, pham_vi, ngay_su_viec, du_lieu, tao_luc) VALUES (?,?,?,?,?)', [q, sc, d, JSON.stringify(bc), bc.tao_luc]);
+      const id = db.lastId();
+      log.info(`Nghiên cứu sâu: ${bc.ke_hoach.length} bước, ${bc.nguon.length} nguồn${bc.ket_luan_che_do === 'mo_hinh' ? ', tổng hợp bởi mô hình' : ''}`);
+      return { ok: true, id, bao_cao: bc };
+    } catch (e: any) { log.error('Nghiên cứu sâu lỗi: ' + (e?.stack || e)); return { ok: false, error: String(e?.message || e) }; }
+  });
+  h('research:list', () => db.all('SELECT id, cau_hoi, pham_vi, ngay_su_viec, tao_luc FROM nghien_cuu ORDER BY id DESC LIMIT 100'));
+  h('research:get', (id) => { const r = db.get('SELECT id, du_lieu FROM nghien_cuu WHERE id=?', [Number(id)]); return r ? { id: r.id, bao_cao: JSON.parse(r.du_lieu || 'null') } : null; });
+  h('research:delete', (id) => { db.run('DELETE FROM nghien_cuu WHERE id=?', [Number(id)]); return true; });
+  h('research:export', async (id, format: 'docx' | 'pdf') => {
+    const r = db.get('SELECT du_lieu FROM nghien_cuu WHERE id=?', [Number(id)]); if (!r) return { ok: false, error: 'Không tìm thấy báo cáo.' };
+    const bc = JSON.parse(r.du_lieu) as BaoCaoNC;
+    return exportDoc({ tieu_de: 'Trợ lý Pháp luật & Xét xử — Báo cáo nghiên cứu', items: [], mo_dau: researchBlocks(bc) }, 'nghien-cuu ' + bc.cau_hoi, format);
+  });
+  /* Luật theo thời điểm cho một điều luật */
+  h('laws:atDate', (id, ngay: string) => {
+    if (!isIsoDate(String(ngay || ''))) return { ok: false, error: 'Ngày không hợp lệ.' };
+    const l = rt.lawById(Number(id)); if (!l) return { ok: false, error: 'Không tìm thấy điều luật.' };
+    return { ok: true, ket_qua: taiThoiDiem(rt, l, String(ngay)) };
+  });
+  /* Mẫu đơn điền sẵn */
+  const loaiDon = (l: string): LoaiDon => (l === 'khang_cao' ? 'khang_cao' : 'khoi_kien');
+  h('forms:info', (loai: string) => ({ mau: { ...MAU_DON[loaiDon(loai)] }, can_cu: canCuDon(db, rt, loaiDon(loai)) }));
+  h('forms:prefill', (loai: string, nguon: { hoSoId?: number; taiLieuId?: number }) => dienSan(db, loaiDon(loai), nguon || {}));
+  h('forms:list', () => db.all('SELECT id, loai, ten, cap_nhat_luc FROM mau_don ORDER BY cap_nhat_luc DESC LIMIT 100'));
+  h('forms:get', (id) => { const r = db.get('SELECT * FROM mau_don WHERE id=?', [Number(id)]); return r ? { ...r, du_lieu: JSON.parse(r.du_lieu || '{}') } : null; });
+  h('forms:delete', (id) => { db.run('DELETE FROM mau_don WHERE id=?', [Number(id)]); return true; });
+  h('forms:save', (id: number | null, loai: string, ten: string, data: Record<string, unknown>) => safe(() => ({ id: saveDraft(db, id ? Number(id) : null, loaiDon(loai), ten, sachDuLieu(loaiDon(loai), data)) })));
+  h('forms:export', async (id: number | null, loai: string, ten: string, data: Record<string, unknown>) => {
+    const L = loaiDon(loai); const d = sachDuLieu(L, data);
+    const draftId = saveDraft(db, id ? Number(id) : null, L, ten, d);
+    const buf = buildFormDocx(L, d, canCuDon(db, rt, L).co, new Date().toISOString(), app.getVersion());
+    const r = await saveFile(`${safeFileName((L === 'khoi_kien' ? 'don-khoi-kien ' : 'don-khang-cao ') + (d.nguoi_khoi_kien || d.nguoi_khang_cao || ''))}.docx`, buf, [{ name: 'Word', extensions: ['docx'] }]);
+    return { ...r, id: draftId, thieu: truongThieu(L, d) };
   });
   h('settings:setApiKey', (provider: string, key: string) => {
     try { setApiKey(String(provider), String(key || '')); return { ok: true, co_api_key: hasApiKey(String(provider)) }; }
@@ -270,7 +346,7 @@ function ipc() {
   h('conv:get', (id) => ({ conv: db.get('SELECT * FROM hoi_thoai WHERE id=?', [Number(id)]), messages: db.all('SELECT t.*, p.danh_gia, p.ly_do AS ly_do_phan_hoi FROM tin_nhan t LEFT JOIN phan_hoi p ON p.tin_nhan_id=t.id WHERE t.hoi_thoai_id=? ORDER BY t.id', [Number(id)]).map((m) => ({ ...m, du_lieu: m.du_lieu ? JSON.parse(m.du_lieu) : null })) }));
   h('conv:delete', (id) => { db.run('DELETE FROM tin_nhan WHERE hoi_thoai_id=?', [Number(id)]); db.run('DELETE FROM hoi_thoai WHERE id=?', [Number(id)]); return true; });
   h('suggestions:get', () => (suggestionsCache ||= buildSuggestions(db, rt)));
-  h('chat:ask', async (reqId: string, convId: number | null, question: string, scope: PhamVi, opts?: { khongNguCanh?: boolean }) => {
+  h('chat:ask', async (reqId: string, convId: number | null, question: string, scope: PhamVi, opts?: { khongNguCanh?: boolean; ngay?: string }) => {
     question = String(question || '').trim().slice(0, 2000);
     if (!question) return null;
     const sc: PhamVi = PHAM_VI_IDS.includes(scope) ? scope : 'tat_ca';
@@ -282,9 +358,7 @@ function ipc() {
     const ctx = opts?.khongNguCanh ? { query: question, understood: '', topic: '' } : contextualize(question, history);
     if (!cid) { db.run('INSERT INTO hoi_thoai (tieu_de, pham_vi, tao_luc, cap_nhat_luc) VALUES (?,?,?,?)', [question.slice(0, 80), sc, now, now]); cid = db.lastId(); }
     db.run('INSERT INTO tin_nhan (hoi_thoai_id, vai_tro, noi_dung, tao_luc) VALUES (?,?,?,?)', [cid, 'nguoi_dung', question, now]);
-    const s = settings();
-    const cfg: LlmConfig = { provider: s.llm_provider, model: s.llm_model, baseUrl: s.llm_base_url };
-    const llm = cfg.provider !== 'none' && (await online()) ? makeLlm(cfg, getApiKey(cfg.provider)) : null;
+    const { llm, ghi_chu: llmGhiChu } = await currentLlm();
     let answer: AgentAnswer | null = null;
     let qv: Float32Array | null = null; let dom = null;
     try {
@@ -297,6 +371,13 @@ function ipc() {
     }
     const a = answer!;
     a.cau_tim = ctx.query; a.pham_vi = sc;
+    if (a.found && llmGhiChu && !a.llm_ghi_chu) a.llm_ghi_chu = llmGhiChu;
+    // Luật theo thời điểm: chọn văn bản có hiệu lực vào ngày xảy ra sự việc cho từng điều luật trong câu trả lời.
+    const ngay = opts?.ngay && isIsoDate(String(opts.ngay)) ? String(opts.ngay) : '';
+    if (ngay && a.luat.length) {
+      const rows = a.luat.filter((l) => !l.gan_dung).map((l) => rt.lawById(l.id)).filter(Boolean) as any[];
+      if (rows.length) a.thoi_diem = thoiDiemCua(rt, rows, ngay, { cauHoi: ctx.query, qv });
+    }
     if (ctx.understood) a.dang_hieu = ctx.understood;
     a.ngay_du_lieu = db.meta('cap_nhat_lan_cuoi') || db.meta('seed_tao_luc') || '';
     // Cổng trích dẫn: điều luật phải có trong kho, câu trích kinh nghiệm phải có nguyên văn trong vụ án.

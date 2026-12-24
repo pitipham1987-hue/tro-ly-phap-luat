@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { unzipStore, zipStore } from '../../src/main/export';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -79,7 +81,7 @@ test('B1 cửa sổ không trắng, không lỗi console đỏ', async () => {
 
 test('B2 mọi màn hình mở được, nút điều hướng phản hồi', async () => {
   const { page } = r;
-  const screens: [string, string][] = [['dashboard', '[data-kpi]'], ['cases', '#ctable'], ['laws', '#ltable'], ['cite', '#cite-text'], ['similar', '#sim-text'], ['docs', '#drop'], ['hoso', '#hs-create'], ['runs', '#run-now'], ['settings', '#s-save'], ['about', '#app-version'], ['chat', '#q']];
+  const screens: [string, string][] = [['dashboard', '[data-kpi]'], ['cases', '#ctable'], ['laws', '#ltable'], ['cite', '#cite-text'], ['similar', '#sim-text'], ['docs', '#drop'], ['hoso', '#hs-create'], ['research', '#rs-q'], ['forms', '#fm-form'], ['runs', '#run-now'], ['settings', '#s-save'], ['about', '#app-version'], ['chat', '#q']];
   for (const [nav, sel] of screens) {
     await page.click(nav === 'chat' ? '#btn-new' : `[data-nav="${nav}"]`);
     await expect(page.locator(sel).first()).toBeVisible();
@@ -648,5 +650,211 @@ test('B20 hồ sơ vụ việc: tạo, ghim điều luật và hội thoại, gh
   await expect(page.locator(`#hs-list [data-hs-id="${hsId}"]`)).toHaveCount(0);
   await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM ho_so WHERE id=?', [hsId])[0].n)).toBe(0);
   expect(Number(q(dbOf(r), 'SELECT COUNT(*) n FROM hoi_thoai')[0].n)).toBeGreaterThan(0);
+  expect(r.errors).toEqual([]);
+});
+
+/* ======================= Giai đoạn 3 (bản 1.5.0) ======================= */
+const isFixture = () => q(dbOf(r), "SELECT gia_tri FROM meta WHERE khoa='du_lieu_kiem_thu'")[0]?.gia_tri === '1';
+async function firstQuestion(page: Page, scope = 'dan_su') { await page.click('#btn-new'); return (await page.locator(`#suggest button[data-scope="${scope}"]`).first().getAttribute('data-q'))!; }
+
+test('B21 Ollama trên máy: kiểm tra, chọn mô hình, câu trả lời ghi rõ mô hình; Ollama tắt thì vẫn trả lời; địa chỉ ngoài máy bị từ chối', async () => {
+  const { page } = r;
+  const calls: any[] = [];
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5:7b' }, { name: 'llama3.1:8b' }] }));
+      if (req.url === '/api/chat') { calls.push(JSON.parse(b)); return res.end(JSON.stringify({ message: { role: 'assistant', content: 'Các trích dẫn cho thấy Tòa xem xét chứng cứ của các bên trước khi quyết định.' }, done: true })); }
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', () => ok()));
+  const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    await page.click('[data-nav="settings"]');
+    await page.selectOption('#s-prov', 'ollama');
+    await expect(page.locator('#s-ollama')).toBeVisible();
+    await expect(page.locator('#s-key-row')).toBeHidden();
+    await page.fill('#s-base', url);
+    await page.click('#s-ollama-check');
+    await expect(page.locator('#s-ollama-status')).toHaveAttribute('data-ok', '1');
+    await expect(page.locator('#s-ollama-status')).toContainText('Đã có 2 mô hình');
+    await page.locator('[data-model="qwen2.5:7b"]').click();
+    await expect(page.locator('#s-model')).toHaveValue('qwen2.5:7b');
+    await page.click('#s-save');
+    await expect(page.locator('#s-msg')).toHaveText('Đã lưu cài đặt.');
+    await shot(page, { path: path.join(SHOTS, '23-cai-dat-ollama.png') });
+    await poll(() => q(dbOf(r), "SELECT gia_tri FROM cai_dat WHERE khoa='llm_provider'")[0]?.gia_tri).toBe('ollama');
+    const question = await firstQuestion(page);
+    const box = await ask(page, question, 'dan_su');
+    if ((await box.getAttribute('data-mode')) === 'found') {
+      await expect(box.locator('[data-llm-nhan]')).toContainText('Ollama trên máy · qwen2.5:7b');
+      expect(calls.length).toBeGreaterThan(0); expect(calls[0].stream).toBe(false);
+    }
+    // Ollama không chạy: vẫn trả lời bằng tìm kiếm trên máy, ghi chú lý do.
+    await page.click('[data-nav="settings"]');
+    await page.fill('#s-base', 'http://127.0.0.1:1'); await page.click('#s-save');
+    await expect(page.locator('#s-msg')).toHaveText('Đã lưu cài đặt.');
+    const box2 = await ask(page, question, 'dan_su');
+    if ((await box2.getAttribute('data-mode')) === 'found') await expect(box2.locator('[data-llm-ghi-chu]')).toContainText('Ollama');
+    // Địa chỉ ngoài máy: không lưu.
+    await page.click('[data-nav="settings"]');
+    await page.fill('#s-base', 'http://192.168.1.10:11434'); await page.click('#s-save');
+    await expect(page.locator('#s-msg')).toContainText('phải là máy này');
+    await poll(() => q(dbOf(r), "SELECT gia_tri FROM cai_dat WHERE khoa='llm_base_url'")[0]?.gia_tri).toBe('http://127.0.0.1:1');
+  } finally {
+    await page.click('[data-nav="settings"]');
+    await page.selectOption('#s-prov', 'none'); await page.fill('#s-base', ''); await page.fill('#s-model', ''); await page.click('#s-save');
+    await expect(page.locator('#s-msg')).toHaveText('Đã lưu cài đặt.');
+    srv.close();
+  }
+  expect(r.errors).toEqual([]);
+});
+
+test('B22 nghiên cứu sâu: kế hoạch 3–6 bước, mỗi bước có kết quả hoặc ghi rõ không tìm thấy, trích dẫn [n] trỏ về nguồn trong kho, xuất Word', async () => {
+  const { page } = r;
+  const base = isFixture() ? 'Tranh chấp đặt cọc KIỂM THỬ mua bán nhà' : (await firstQuestion(page)).replace(/[?.]\s*$/, '');
+  const question = `${base}. Thời hiệu khởi kiện và thẩm quyền giải quyết thế nào?`;
+  const before = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM nghien_cuu')[0].n);
+  await page.click('[data-nav="research"]');
+  await page.fill('#rs-q', question);
+  await page.click('#rs-run');
+  await expect(page.locator('#rs-result')).toHaveAttribute('data-done', '1', { timeout: 120_000 });
+  const n = await page.locator('#rs-plan [data-plan-step]').count();
+  expect(n).toBeGreaterThanOrEqual(3); expect(n).toBeLessThanOrEqual(6);
+  await expect(page.locator('#rs-plan [data-state="xong"]')).toHaveCount(n);
+  await expect(page.locator('#rs-result [data-rs-step]')).toHaveCount(n);
+  const nguon = await page.locator('#rs-result [data-nguon]').count();
+  const cites = (await page.locator('#rs-result [data-cite]').evaluateAll((els) => els.map((e) => Number((e as HTMLElement).dataset.cite))));
+  expect(cites.every((c) => c >= 1 && c <= nguon)).toBe(true);
+  const found = await page.locator('#rs-result [data-rs-found="1"]').count();
+  console.log(`[B22] ${n} bước, ${found} bước có kết quả, ${nguon} nguồn, ${cites.length} trích dẫn`);
+  // Mỗi nguồn trỏ về bản ghi có trong kho.
+  for (const el of await page.locator('#rs-result [data-nguon]').all()) {
+    const kind = await el.getAttribute('data-kind'); const id = Number(await el.getAttribute('data-ref-id'));
+    expect(q(dbOf(r), `SELECT COUNT(*) n FROM ${kind === 'luat' ? 'dieu_luat' : 'vu_an'} WHERE id=?`, [id])[0].n).toBe(1);
+  }
+  if (nguon) { await page.locator('#rs-result [data-nguon="1"]').click(); await expect(page.locator('#panel')).toBeVisible(); await page.click('#panel-close'); }
+  await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM nghien_cuu')[0].n)).toBe(before + 1);
+  await shot(page, { path: path.join(SHOTS, '24-nghien-cuu-sau.png') });
+  await page.locator('[data-rs-export="docx"]').click();
+  await expect(page.locator('#rs-exp-msg')).toContainText('Đã lưu', { timeout: 20_000 });
+  const xml = unzipStore(fs.readFileSync((await page.locator('#rs-exp-msg').getAttribute('data-file'))!)).get('word/document.xml')!.toString('utf8');
+  for (const t of ['Báo cáo nghiên cứu', 'Kế hoạch', 'Bước 1.', 'Tổng hợp', 'chỉ để tham khảo']) expect(xml, t).toContain(t);
+  await page.locator('[data-rs-export="pdf"]').click();
+  await expect(page.locator('#rs-exp-msg')).toContainText('.pdf', { timeout: 30_000 });
+  // Báo cáo đã lưu mở lại được.
+  await page.click('[data-nav="research"]');
+  await page.locator('[data-rs-open]').first().click();
+  await expect(page.locator('#rs-result .rs-report')).toBeVisible();
+  expect(r.errors).toEqual([]);
+});
+
+test('B23 luật theo thời điểm: điều luật trước ngày có hiệu lực là "chưa có hiệu lực"; câu trả lời có ngày sự việc hiện mục thời điểm khớp kho', async () => {
+  const { page } = r;
+  const soCu = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM phien_ban_cu')[0].n);
+  const coNgay = Number(q(dbOf(r), "SELECT COUNT(*) n FROM van_ban WHERE ngay_hieu_luc LIKE '____-__-__'")[0].n);
+  console.log(`[B23] ${soCu} văn bản phiên bản cũ, ${coNgay} văn bản có ngày có hiệu lực`);
+  const law = q(dbOf(r), `SELECT d.id, d.so_hieu_van_ban AS so, v.ngay_hieu_luc AS ngay FROM dieu_luat d JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) AND v.nguon = d.nguon
+    WHERE v.ngay_hieu_luc LIKE '____-__-__' AND v.ngay_hieu_luc > '1950-01-01' AND lower(d.so_hieu_van_ban) NOT IN (SELECT so_hieu_chuan FROM phien_ban_cu) ORDER BY d.id LIMIT 1`)[0];
+  expect(law, 'kho có ít nhất một văn bản có ngày có hiệu lực').toBeTruthy();
+  const truoc = new Date(Date.parse(law.ngay + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+  await page.click('[data-nav="laws"]');
+  await page.fill('#lq', law.so);
+  await page.locator(`#ltable tr.click[data-id="${law.id}"] td`).first().click();
+  await page.locator('#panel [data-td-date]').fill(truoc);
+  await page.locator('#panel [data-td-run]').click();
+  await expect(page.locator('#panel [data-td-out] [data-td-muc]')).toHaveAttribute('data-td-muc', 'chua_hieu_luc');
+  await page.locator('#panel [data-td-date]').fill(law.ngay);
+  await page.locator('#panel [data-td-run]').click();
+  await expect(page.locator('#panel [data-td-out] [data-td-muc]')).not.toHaveAttribute('data-td-muc', 'chua_hieu_luc');
+  await page.click('#panel-close');
+  // Câu hỏi kèm ngày xảy ra sự việc.
+  const ngay = isFixture() ? '2050-05-01' : '2012-06-15';
+  const question = isFixture() ? 'đặt cọc KIỂM THỬ' : await firstQuestion(page);
+  await page.click('#btn-new');
+  await page.locator('#ngay-su-viec').fill(ngay);
+  const box = await ask(page, question, 'tat_ca');
+  if ((await box.getAttribute('data-mode')) === 'found') {
+    const td = box.locator(`[data-thoi-diem="${ngay}"]`);
+    await expect(td).toBeVisible();
+    const items = await td.locator('[data-td-item], .td-item').all();
+    expect(items.length).toBe(await box.locator('.cards [data-card="luat"]').count());
+    for (const it of items) {
+      const id = Number(await it.getAttribute('data-td-law')); const muc = await it.getAttribute('data-td-muc');
+      const v = q(dbOf(r), 'SELECT v.ngay_hieu_luc AS n FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) AND v.nguon = d.nguon WHERE d.id=?', [id])[0];
+      if (!v?.n) expect(muc).toBe('khong_ro'); else if (v.n > ngay) expect(muc).toBe('chua_hieu_luc'); else expect(muc).not.toBe('chua_hieu_luc');
+    }
+    if (isFixture()) {
+      const it = td.locator('.td-item[data-td-muc="chua_hieu_luc"]').first();
+      await expect(it.locator('[data-td-open]').first()).toContainText('Điều 358');
+      await it.locator('[data-td-open]').first().click();
+      await expect(page.locator('#panel')).toContainText('33/2005/QH11'); await page.click('#panel-close');
+    }
+    await shot(page, { path: path.join(SHOTS, '25-luat-theo-thoi-diem.png') });
+    // Xuất Word có mục thời điểm.
+    await box.locator('[data-export="docx"]').click();
+    await expect(box.locator('.ans-msg')).toContainText('Đã lưu', { timeout: 20_000 });
+    const xml = unzipStore(fs.readFileSync((await box.locator('.ans-msg').getAttribute('data-file'))!)).get('word/document.xml')!.toString('utf8');
+    expect(xml).toContain('Luật tại thời điểm');
+  }
+  // Bỏ ngày để không ảnh hưởng kiểm thử khác.
+  await page.click('#btn-new'); await page.click('#ngay-xoa'); await expect(page.locator('#ngay-su-viec')).toHaveValue('');
+  expect(r.errors).toEqual([]);
+});
+
+test('B24 mẫu đơn: khởi kiện điền từ hồ sơ, kháng cáo lấy số bản án từ tài liệu, xuất Word để tự ký, căn cứ khớp kho', async () => {
+  const { page } = r;
+  // Tài liệu (bản án giả) và hồ sơ dựng qua cầu nối của app.
+  const xmlBA = `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${BAN_AN_KT.map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`;
+  const bytes = [...zipStore([['word/document.xml', Buffer.from(xmlBA, 'utf8')]])];
+  const ids = await page.evaluate(async (b) => {
+    const api = (window as any).api;
+    const d = await api.analyzeDocument('ban-an-so-tham-b24.docx', new Uint8Array(b));
+    const h = await api.createHoSo('Hồ sơ KIỂM THỬ B24');
+    await api.addToHoSo(h.id, 'tai_lieu', d.id);
+    return { doc: d.id, hs: h.id };
+  }, bytes);
+  const before = Number(q(dbOf(r), 'SELECT COUNT(*) n FROM mau_don')[0].n);
+  await page.click('[data-nav="forms"]');
+  await expect(page.locator('[data-luu-y]')).toContainText('không ký, không nộp thay');
+  const co189 = q(dbOf(r), `SELECT COUNT(*) n FROM dieu_luat d JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) WHERE v.ten LIKE 'Bộ luật Tố tụng dân sự%' AND d.dieu='Điều 189' AND lower(d.so_hieu_van_ban) NOT IN (SELECT so_hieu_chuan FROM phien_ban_cu)`)[0].n > 0;
+  if (co189) await expect(page.locator('#fm-cancu')).toHaveAttribute('data-can-cu', /Điều 189/); else await expect(page.locator('[data-can-cu-thieu]')).toContainText('Điều 189');
+  console.log(`[B24] căn cứ Điều 189 BLTTDS trong kho: ${co189 ? 'có' : 'không'}`);
+  await page.selectOption('#fm-hoso', String(ids.hs));
+  await page.click('#fm-prefill');
+  await expect(page.locator('#fm-prefill-msg')).toHaveAttribute('data-done', '1');
+  await expect(page.locator('[data-f="tai_lieu"]')).toHaveValue('ban-an-so-tham-b24.docx');
+  await page.fill('[data-f="toa_an"]', 'huyện KIỂM THỬ, tỉnh Thử');
+  await page.fill('[data-f="nguoi_khoi_kien"]', 'Nguyễn Văn KIỂM THỬ');
+  await page.fill('[data-f="nguoi_bi_kien"]', 'Trần Thị KIỂM THỬ');
+  await page.fill('[data-f="yeu_cau"]', 'Buộc bị đơn trả lại phần đất lấn chiếm KIỂM THỬ');
+  await expect(page.locator('#fm-preview')).toContainText('Nguyễn Văn KIỂM THỬ');
+  await expect(page.locator('#fm-preview')).toContainText('1. ban-an-so-tham-b24.docx');
+  await shot(page, { path: path.join(SHOTS, '26-mau-don.png') });
+  await page.click('#fm-export');
+  await expect(page.locator('#fm-msg')).toContainText('tự kiểm tra, ký và nộp', { timeout: 20_000 });
+  const xml = unzipStore(fs.readFileSync((await page.locator('#fm-msg').getAttribute('data-file'))!)).get('word/document.xml')!.toString('utf8');
+  for (const t of ['ĐƠN KHỞI KIỆN', 'Mẫu số 23-DS', 'Nguyễn Văn KIỂM THỬ', 'Trần Thị KIỂM THỬ', 'Buộc bị đơn trả lại phần đất lấn chiếm KIỂM THỬ', '1. ban-an-so-tham-b24.docx', 'NGƯỜI KHỞI KIỆN (11)', '(Ký, ghi rõ họ tên hoặc điểm chỉ)', 'GHI CHÚ CỦA ỨNG DỤNG']) expect(xml, t).toContain(t);
+  expect(xml.includes('Điều 189')).toBe(true);
+  await poll(() => Number(q(dbOf(r), 'SELECT COUNT(*) n FROM mau_don')[0].n)).toBe(before + 1);
+  // Đơn kháng cáo: số, ngày, tòa án lấy từ bản án đã phân tích.
+  await page.click('[data-loai="khang_cao"]');
+  await page.selectOption('#fm-tailieu', String(ids.doc));
+  await page.click('#fm-prefill');
+  await expect(page.locator('#fm-prefill-msg')).toHaveAttribute('data-done', '1');
+  await expect(page.locator('[data-f="so_ban_an"]')).toHaveValue('77/2099/DS-ST');
+  await expect(page.locator('[data-f="ngay_ban_an"]')).toHaveValue('2099-03-15');
+  await page.selectOption('[data-f="pham_vi"]', 'toàn bộ');
+  await page.click('#fm-export');
+  await expect(page.locator('#fm-msg')).toContainText('Đã lưu', { timeout: 20_000 });
+  const xml2 = unzipStore(fs.readFileSync((await page.locator('#fm-msg').getAttribute('data-file'))!)).get('word/document.xml')!.toString('utf8');
+  for (const t of ['ĐƠN KHÁNG CÁO', 'Mẫu số 54-DS', 'Kháng cáo (5) toàn bộ Bản án (Quyết định) sơ thẩm số 77/2099/DS-ST ngày 15 tháng 03 năm 2099', 'NGƯỜI KHÁNG CÁO (9)']) expect(xml2, t).toContain(t);
+  await expect(page.locator('#fm-msg')).toContainText('Mục bắt buộc còn trống');
+  // Bản nháp mở lại được.
+  await expect(page.locator('#fm-list [data-fm-open]')).toHaveCount(before + 2);
+  await page.locator('#fm-list [data-fm-open]').first().click();
+  await expect(page.locator('[data-f="so_ban_an"]')).toHaveValue('77/2099/DS-ST');
   expect(r.errors).toEqual([]);
 });

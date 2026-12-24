@@ -243,7 +243,9 @@ async function main() {
     else if (process.env.EMBED_REQUIRED === '1') { console.error('THIẾU MÔ HÌNH TÌM THEO NGHĨA'); process.exitCode = 4; }
     else log('Không có mô hình tìm theo nghĩa: seed không có vector');
     (stats as any).vector = { dieu_luat: Number(db.get('SELECT COUNT(*) n FROM vec_dieu_luat')!.n), vu_an: Number(db.get('SELECT COUNT(*) n FROM vec_vu_an')!.n) };
-    if (!update) db.setMeta('seed_tao_luc', stats.tao_luc);
+    // --bump-seed: lần cập nhật này tạo gói seed mới (máy người dùng nạp lại khi nâng cấp).
+    if (!update || args.includes('--bump-seed')) db.setMeta('seed_tao_luc', stats.tao_luc);
+    (stats as any).phien_ban_cu = db.all('SELECT so_hieu FROM phien_ban_cu').map((r) => r.so_hieu);
     db.run("UPDATE lan_chay SET trang_thai='seed' WHERE kich_hoat='tao_seed' AND trang_thai='xong'");
     db.flushNow();
     fs.writeFileSync(path.join(outDir, update ? 'update-stats.json' : 'seed-stats.json'), JSON.stringify(stats, null, 2));

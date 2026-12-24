@@ -27,18 +27,24 @@ export class Retrievers {
   lawVec = new Map<number, Float32Array>();
   caseVec = new Map<number, Float32Array>();
   private lawByIdMap = new Map<number, LawRow>();
+  private lawsBySo = new Map<string, LawRow[]>();
   private caseById = new Map<number, CaseRow>();
   /** Thẻ hiệu lực: tình trạng + văn bản thay thế / sửa đổi (tính lại mỗi lần xây chỉ mục). */
   validity = new ValidityIndex([], []);
   /** Đồ thị pháp lý cục bộ (bản 1.4.0): vụ án - điều luật - văn bản. */
   graph = new LegalGraph([], new Map(), new Map(), new Map());
+  /** Văn bản cũ chỉ dùng cho tra luật theo thời điểm (bản 1.5.0): không đưa vào câu trả lời thường. */
+  oldSet = new Set<string>();
   constructor(private db: Db) { this.rebuild(); }
 
   rebuild() {
     this.laws = new Bm25<LawRow>(); this.cases = new Bm25<CaseRow>();
+    this.oldSet = new Set(this.db.all('SELECT so_hieu_chuan FROM phien_ban_cu').map((r) => String(r.so_hieu_chuan)));
     const lawRows = this.db.all(`SELECT d.*, COALESCE(v.ten,'') AS ten_van_ban, COALESCE(v.tinh_trang_hieu_luc,'') AS tinh_trang_hieu_luc
       FROM dieu_luat d LEFT JOIN van_ban v ON v.so_hieu_chuan = lower(d.so_hieu_van_ban) AND v.nguon = d.nguon`) as LawRow[];
     this.lawByIdMap = new Map(lawRows.map((r) => [r.id, r]));
+    this.lawsBySo = new Map();
+    for (const r of lawRows) { const k = normSoHieu(r.so_hieu_van_ban).toLowerCase(); const a = this.lawsBySo.get(k) || []; a.push(r); this.lawsBySo.set(k, a); }
     for (const r of lawRows) this.laws.add(r, [{ text: r.tieu_de, weight: 3 }, { text: r.ten_van_ban, weight: 1 }, { text: stripOcrTag(r.noi_dung), weight: 1 }]);
     this.laws.finish();
     this.validity = new ValidityIndex(this.db.all('SELECT so_hieu, ten, ngay_ban_hanh, ngay_hieu_luc, tinh_trang_hieu_luc, ngay_cap_nhat, ngay_thu_thap FROM van_ban') as any[], lawRows as any[]);
@@ -88,9 +94,15 @@ export class Retrievers {
 
   lawFilter(scope: PhamVi, soHieu?: string[]): ((r: LawRow) => boolean) | undefined {
     const set = soHieu ? new Set(soHieu.map((s) => normSoHieu(s).toLowerCase())) : null;
-    if (!set && scope === 'tat_ca') return undefined;
-    return (r: LawRow) => (!set || set.has(normSoHieu(r.so_hieu_van_ban).toLowerCase())) && lawInScope(scope, r);
+    // Giới hạn trong văn bản cho trước (kể cả phiên bản cũ, khi tra theo thời điểm); nếu không, bỏ phiên bản cũ.
+    if (set) return (r: LawRow) => set.has(normSoHieu(r.so_hieu_van_ban).toLowerCase()) && lawInScope(scope, r);
+    const old = this.oldSet;
+    if (!old.size && scope === 'tat_ca') return undefined;
+    return (r: LawRow) => !old.has(normSoHieu(r.so_hieu_van_ban).toLowerCase()) && lawInScope(scope, r);
   }
+
+  /** Văn bản là phiên bản cũ (chỉ để tra theo thời điểm). */
+  isOld(soHieu: string) { return this.oldSet.has(normSoHieu(soHieu).toLowerCase()); }
 
   /** Các kết quả từ khóa tốt nhất KHÔNG lọc ngưỡng (để hiện "gần đúng" khi không đủ căn cứ). */
   nearLaws(q: string, limit = 2, scope: PhamVi = 'tat_ca') {
@@ -103,6 +115,9 @@ export class Retrievers {
   }
 
   lawById(id: number) { return this.lawByIdMap.get(id); }
+  /** Các điều của một văn bản có trong kho. */
+  lawsOf(soHieu: string): LawRow[] { return this.lawsBySo.get(normSoHieu(soHieu).toLowerCase()) || []; }
+  searchLawsCount(soHieu: string): number { return this.lawsOf(soHieu).length; }
   caseRow(id: number) { return this.caseById.get(id); }
   allCases(): CaseRow[] { return [...this.caseById.values()]; }
 

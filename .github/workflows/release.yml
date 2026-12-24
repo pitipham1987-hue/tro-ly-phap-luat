@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       seed:
-        description: 'tao_moi = thu thập lại seed; dung_lai = dùng seed đã lưu trên máy'
+        description: 'tao_moi = thu thập lại seed; dung_lai = dùng seed đã lưu trên máy; cap_nhat = dùng seed đã lưu rồi chạy thêm một lần cập nhật (lấy văn bản mới, phiên bản cũ) và lưu lại'
         type: choice
-        options: [dung_lai, tao_moi]
+        options: [dung_lai, tao_moi, cap_nhat]
         default: dung_lai
       bo_qua_a:
         description: 'Bo qua kiem thu A (chi dung khi A da dat o lan chay truoc tren cung seed)'
@@ -48,6 +48,16 @@ jobs:
           } else {
             New-Item -ItemType Directory -Force seed | Out-Null
             Copy-Item (Join-Path $env:SEED_CACHE '*') seed\ -Force
+            if ('${{ inputs.seed }}' -eq 'cap_nhat') {
+              # Bản 1.5.0: bổ sung vào seed đã lưu (văn bản mới, phiên bản cũ cho luật theo thời điểm), đóng dấu thời gian seed mới
+              # để máy người dùng nạp lại khi nâng cấp. Lưu bản cũ vào seed.truoc-cap-nhat.sqlite trong bộ nhớ đệm.
+              Copy-Item (Join-Path $env:SEED_CACHE 'seed.sqlite') (Join-Path $env:SEED_CACHE 'seed.truoc-cap-nhat.sqlite') -Force
+              npx electron dist/seed-electron.js --update --bump-seed; $code = $LASTEXITCODE
+              Get-Content $env:SEED_LOG -Encoding UTF8 -Tail 120
+              if ($code -ne 0) { throw "Seed update failed (exit $code)" }
+              Copy-Item seed\update-stats.json seed\seed-cap-nhat.json -Force
+              Copy-Item seed\seed.sqlite $env:SEED_CACHE -Force
+            }
           }
       - name: Kiểm thử A - chạy cập nhật 2 lần không trùng, link nguồn khớp
         if: ${{ !inputs.bo_qua_a }}
