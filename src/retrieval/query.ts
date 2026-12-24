@@ -29,7 +29,7 @@ export const SYNONYMS: [string, string][] = [
   ['vay tiền', 'hợp đồng vay tài sản'], ['mượn tiền', 'hợp đồng vay tài sản'], ['đòi nợ', 'trả nợ hợp đồng vay'], ['nợ tiền', 'hợp đồng vay tài sản'], ['quỵt nợ', 'nghĩa vụ trả nợ'],
   ['bỏ vợ', 'ly hôn'], ['bỏ chồng', 'ly hôn'], ['giành con', 'nuôi con'], ['quyền nuôi con', 'trực tiếp nuôi con'], ['tiền nuôi con', 'cấp dưỡng'],
   ['tài sản bố mẹ để lại', 'thừa kế'], ['chia gia tài', 'chia di sản thừa kế'], ['của cha mẹ để lại', 'thừa kế'], ['không có di chúc', 'thừa kế theo pháp luật'], ['không để lại di chúc', 'thừa kế theo pháp luật'], ['chết không để lại di chúc', 'thừa kế theo pháp luật'],
-  ['bố mẹ mất không để lại di chúc', 'chia di sản thừa kế theo pháp luật'], ['cha mẹ mất không để lại di chúc', 'chia di sản thừa kế theo pháp luật'],
+  ['bố mẹ mất không để lại di chúc', 'thừa kế quyền sử dụng đất theo pháp luật'], ['cha mẹ mất không để lại di chúc', 'thừa kế quyền sử dụng đất theo pháp luật'],
   ['bố mẹ mất', 'thừa kế'], ['cha mẹ mất', 'thừa kế'],
   ['đánh nhau', 'cố ý gây thương tích'], ['đánh người', 'cố ý gây thương tích'], ['lừa tiền', 'lừa đảo chiếm đoạt tài sản'], ['ăn trộm', 'trộm cắp tài sản'],
   ['đâm xe', 'bồi thường thiệt hại ngoài hợp đồng'], ['tai nạn giao thông', 'bồi thường thiệt hại'], ['gây thiệt hại', 'bồi thường thiệt hại'],

@@ -84,7 +84,8 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?
   const r = retrieve(rt, question, scope, qv, dom);
   const cases = r.cases;
   const laws: LawRow[] = [...r.laws];
-  for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
+  // Điều luật vụ án viện dẫn: bỏ phiên bản cũ (chỉ dùng khi tra theo thời điểm), để câu trả lời thường chỉ nêu luật hiện hành.
+  for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!rt.isOld(l.so_hieu_van_ban) && !laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
   const card = (l: LawRow) => lawCard(l, rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc));
 
   if (!cases.length && !laws.length) return notFound(rt, question, scope, qv, dom);
