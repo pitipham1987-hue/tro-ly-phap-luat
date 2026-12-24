@@ -77,7 +77,12 @@ export function retrieve(rt: Retrievers, question: string, scope: PhamVi, qv?: F
     semCases = sc.filter((x) => x.sim >= keep).map((x) => x.item);
   }
   if (!ok) return { ok, laws: [] as LawRow[], cases: [] as CaseRow[], lexBest, semTop };
-  return { ok, laws: fuse([semLaws, lawHits.map((h) => h.item)], 3), cases: fuse([semCases, caseHits.map((h) => h.item)], 3), lexBest, semTop };
+  // Bản 1.5.2: từ khóa đủ căn cứ thì kết quả từ khóa đứng trước khi điểm gộp bằng nhau (vector theo nghĩa của câu đời thường
+  // thường gần đều nhau, dễ kéo lên điều luật lạc chủ đề).
+  const lexFirst = lexBest >= MIN_TOP_WEIGHTED;
+  const lawLists = lexFirst ? [lawHits.map((h) => h.item), semLaws] : [semLaws, lawHits.map((h) => h.item)];
+  const caseLists = lexFirst ? [caseHits.map((h) => h.item), semCases] : [semCases, caseHits.map((h) => h.item)];
+  return { ok, laws: fuse(lawLists, 3), cases: fuse(caseLists, 3), lexBest, semTop };
 }
 
 export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null, dom?: DomainScore | null): AgentAnswer {
