@@ -1,5 +1,6 @@
 import { findLawCitations, splitSentences, withOcrTag } from '../../shared/text';
 import { pdfToText } from '../pdf';
+import { fixLegacyVn } from '../../shared/legacyvn';
 import type { IngestContext } from '../types';
 import type { VuAnInput } from '../../shared/types';
 import { anonymize, ketQuaNhom, nhomFromLoaiAn, sha256 } from '../normalize';
@@ -60,6 +61,8 @@ export function ketQuaFrom(quyetDinh: string, max = 600): string {
 export async function pdfTextOrOcr(ctx: IngestContext, bytes: Uint8Array, label: string): Promise<{ text: string; ocr: boolean }> {
   let text = '';
   try { text = await pdfToText(bytes); } catch (e: any) { ctx.log(`Không đọc được lớp chữ PDF ${label}: ${e?.message || e}`); }
+  // Bản 1.5.1: lớp chữ gõ bằng phông TCVN3 (văn bản cũ) hiện thành "§iÒu": đổi sang Unicode.
+  const fx = fixLegacyVn(text); if (fx.doi) { text = fx.text; ctx.log(`${label}: lớp chữ PDF dùng phông TCVN3, đã đổi sang Unicode`); }
   if (text.replace(/\s+/g, '').length >= 200 || !ctx.ocr) return { text, ocr: false };
   ctx.log(`${label}: PDF là ảnh quét, nhận dạng chữ (OCR)`);
   const o = await ctx.ocr(bytes, label);

@@ -136,7 +136,8 @@ export function oldTargets(db: Db, max = 8): OldTarget[] {
   const ten = new Map(vb.map((v) => [vkey(v.so_hieu), v.ten]));
   // Đã thử trong 30 ngày qua mà không lấy được (bị loại): không tải và nhận dạng chữ lại mỗi lần cập nhật.
   const tu = new Date(Date.now() - 30 * 86400000).toISOString();
-  const daThu = new Set(db.all("SELECT ly_do FROM ban_ghi_loai WHERE ly_do LIKE 'Phiên bản cũ %' AND thoi_gian >= ?", [tu]).map((r) => vkey(String(r.ly_do).replace(/^Phiên bản cũ\s+(\S+?):.*$/u, '$1'))));
+  // Bản 1.5.1 đọc thêm Word 97-2003 và phông TCVN3: lần loại do tách được ít điều từ bản 1.5.0 (không ghi các tệp đã thử) được thử lại.
+  const daThu = new Set(db.all("SELECT ly_do FROM ban_ghi_loai WHERE ly_do LIKE 'Phiên bản cũ %' AND (ly_do NOT LIKE '%điều từ tệp đính kèm%' OR ly_do LIKE '%không đưa vào kho (%') AND thoi_gian >= ?", [tu]).map((r) => vkey(String(r.ly_do).replace(/^Phiên bản cũ\s+(\S+?):.*$/u, '$1'))));
   const out: OldTarget[] = [];
   for (const l of lienKetTuNoiDung(dieu, vb)) {
     if (l.loai !== 'thay_the' || !/\/QH\d+$/i.test(l.cu)) continue;

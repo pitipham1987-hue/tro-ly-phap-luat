@@ -1,6 +1,10 @@
 // Adapter Hệ thống văn bản Chính phủ: https://vanban.chinhphu.vn — theo dõi Luật, Bộ luật, Pháp lệnh mới.
 import { decodeEntities, htmlToText, normSoHieu, normalize, withOcrTag } from '../../shared/text';
 import { pdfTextOrOcr } from './common';
+import { doc97ToText, isDoc97 } from '../../shared/doc97';
+import { fixLegacyVn } from '../../shared/legacyvn';
+import { isRtf, rtfToText } from '../../shared/rtf';
+import { docxToText } from '../docx';
 import { pdfToText } from '../pdf';
 import { isBoLuat, lawKey, splitArticles } from './vbpl';
 import type { Adapter, IngestContext } from '../types';
@@ -59,7 +63,7 @@ export async function searchVbcp(ctx: IngestContext, keyword: string, listUrl = 
 /** Đường dẫn tệp toàn văn đính kèm trên trang chi tiết (máy chủ tệp datafiles.chinhphu.vn của cổng). */
 export function attachmentUrls(html: string, url: string): string[] {
   const out: string[] = [];
-  for (const m of String(html).matchAll(/href\s*=\s*["']([^"']+\.(?:pdf|doc|docx))["']/gi)) {
+  for (const m of String(html).matchAll(/href\s*=\s*["']([^"']+\.(?:pdf|doc|docx|rtf))["']/gi)) {
     try {
       const u = new URL(decodeEntities(m[1]), url);
       if (u.protocol === 'https:' && (u.host === 'datafiles.chinhphu.vn' || u.host === 'vanban.chinhphu.vn') && !out.includes(u.toString())) out.push(u.toString());
@@ -132,12 +136,53 @@ async function fillMissingLaws(ctx: IngestContext) {
 
 /** Ngày có hiệu lực ghi trong chính văn bản (điều "Hiệu lực thi hành"): "có hiệu lực (thi hành) (kể) từ ngày dd tháng mm năm yyyy". */
 export function ngayHieuLucTrongVanBan(arts: { tieu_de: string; noi_dung: string }[]): string {
-  for (const a of arts) {
-    if (!/hiệu lực|thi hành/i.test(a.tieu_de || '')) continue;
-    const m = String(a.noi_dung || '').replace(/\s+/g, ' ').match(/có hiệu lực(?: thi hành)?(?: kể)? từ ngày (\d{1,2}) tháng (\d{1,2}) năm (\d{4})/iu);
-    if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  }
+  const doc = (t: string) => {
+    const x = String(t || '').replace(/\s+/g, ' ');
+    const m = x.match(/có hiệu lực(?: thi hành)?(?: kể)? từ ngày (\d{1,2}) tháng (\d{1,2}) năm (\d{4})/iu)
+      || x.match(/có hiệu lực(?: thi hành)?(?: kể)? từ ngày (\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})/iu);
+    return m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12 ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+  };
+  // Điều có tiêu đề "Hiệu lực thi hành" trước; bản OCR có thể đọc sai tiêu đề nên thử tiếp các điều ghi "(Bộ) luật này có hiệu lực".
+  for (const a of arts) if (/hiệu lực|thi hành/i.test(a.tieu_de || '')) { const d = doc(a.noi_dung); if (d) return d; }
+  for (const a of arts) if (/luật này có hiệu lực/iu.test(String(a.noi_dung || '').replace(/\s+/g, ' '))) { const d = doc(a.noi_dung); if (d) return d; }
   return '';
+}
+
+/** Bản 1.5.1: đọc toàn văn bản cũ từ các tệp đính kèm, chọn tệp tách được nhiều điều nhất.
+ *  - PDF: lớp chữ; chữ phông TCVN3 được đổi sang Unicode; tách được dưới 10 điều thì nhận dạng chữ (OCR).
+ *  - Word 97-2003 (.doc), Word .docx, RTF: bóc chữ, đổi TCVN3 nếu cần.
+ *  thu: ghi lại từng tệp đã thử để báo lý do khi không đưa vào kho. */
+export async function docToanVanCu(ctx: IngestContext, urls: string[], label: string) {
+  let best = { text: '', ocr: false, arts: [] as ReturnType<typeof splitArticles> };
+  const thu: string[] = [];
+  for (const a of urls.slice(0, 4)) {
+    const ten = a.split('/').pop() || a;
+    const f = await ctx.tryGet(a);
+    if (!f?.bytes) { thu.push(`${ten}: không tải được`); continue; }
+    let text = ''; let ocr = false; let ghi = '';
+    try {
+      if (isDoc97(f.bytes)) {
+        const fx = fixLegacyVn(doc97ToText(f.bytes)); text = fx.text; ghi = `Word 97-2003${fx.doi ? ', đổi phông TCVN3' : ''}`;
+      } else if (/^%PDF-/.test(Buffer.from(f.bytes.subarray(0, 5)).toString('latin1'))) {
+        ({ text, ocr } = await pdfTextOrOcr(ctx, f.bytes, label));
+        ghi = ocr ? 'PDF ảnh quét, OCR' : 'PDF có lớp chữ';
+        if (!ocr && splitArticles(text).length < 10 && ctx.ocr) {
+          ctx.log(`${label}: lớp chữ PDF tách được ít điều, nhận dạng chữ (OCR)`);
+          const o = await ctx.ocr(f.bytes, label);
+          if (splitArticles(o).length > splitArticles(text).length) { text = o; ocr = true; ghi = 'PDF có lớp chữ hỏng, OCR'; }
+        }
+      } else if (isRtf(f.bytes)) {
+        const fx = fixLegacyVn(rtfToText(f.bytes)); text = fx.text; ghi = `RTF${fx.doi ? ', đổi phông TCVN3' : ''}`;
+      } else if (f.bytes[0] === 0x50 && f.bytes[1] === 0x4b) {
+        const fx = fixLegacyVn(docxToText(f.bytes)); text = fx.text; ghi = `Word .docx${fx.doi ? ', đổi phông TCVN3' : ''}`;
+      } else { thu.push(`${ten}: không phải PDF, Word hoặc RTF`); continue; }
+    } catch (e: any) { thu.push(`${ten}: lỗi đọc (${e?.message || e})`); continue; }
+    const arts = splitArticles(text);
+    thu.push(`${ten}: ${ghi}, ${text.replace(/\s+/g, '').length} ký tự, ${arts.length} điều`);
+    if (arts.length > best.arts.length) best = { text, ocr, arts };
+    if (arts.length >= 10) break;
+  }
+  return { ...best, thu };
 }
 
 /** Bản 1.5.0, luật theo thời điểm: lấy phiên bản cũ mà luật/bộ luật trong kho ghi rõ là hết hiệu lực (vbpl.vn không có các bản
@@ -156,15 +201,8 @@ export async function fillOldVersions(ctx: IngestContext) {
     }
     if (!row) { ctx.reject(VBCP_BASE, `Phiên bản cũ ${t.so_hieu}: không tìm thấy đúng số hiệu trên vanban.chinhphu.vn`); continue; }
     const page = await ctx.tryGet(row.url); if (!page) continue;
-    let text = ''; let ocr = false;
-    for (const a of attachmentUrls(page.text, row.url)) {
-      if (!/\.pdf$/i.test(a)) continue;
-      const f = await ctx.tryGet(a); if (!f?.bytes) continue;
-      ({ text, ocr } = await pdfTextOrOcr(ctx, f.bytes, row.so_hieu));
-      if (text.replace(/\s+/g, '').length >= 200) break;
-    }
-    const arts = text ? splitArticles(text) : [];
-    if (arts.length < 10) { ctx.reject(row.url, `Phiên bản cũ ${row.so_hieu}: chỉ tách được ${arts.length} điều từ tệp đính kèm${ocr ? ' (OCR)' : ''}, không đưa vào kho`); continue; }
+    const { text, ocr, arts, thu } = await docToanVanCu(ctx, attachmentUrls(page.text, row.url), row.so_hieu);
+    if (arts.length < 10) { ctx.reject(row.url, `Phiên bản cũ ${row.so_hieu}: chỉ tách được ${arts.length} điều từ tệp đính kèm${ocr ? ' (OCR)' : ''}, không đưa vào kho (${thu.join('; ') || 'không có tệp PDF hoặc Word'})`); continue; }
     const hl = ngayHieuLucTrongVanBan(arts);
     ctx.emitVanBan({
       so_hieu: row.so_hieu, ten: row.trich_yeu, loai: /^Bộ luật/i.test(row.trich_yeu) ? 'Bộ luật' : /^Luật/i.test(row.trich_yeu) ? 'Luật' : '',

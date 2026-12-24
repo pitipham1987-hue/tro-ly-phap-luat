@@ -250,7 +250,10 @@ test('phiên bản cũ: chỉ lấy văn bản mà luật lớn trong kho ghi r�
   for (let i = 1; i <= 60; i++) db.upsertDieu({ so_hieu_van_ban: '31/2099/QH15', dieu: `Điều ${i}`, khoan: '', tieu_de: i === 60 ? 'Hiệu lực thi hành' : `Nội dung KIỂM THỬ ${i}`, noi_dung: i === 60 ? '1. Luật này có hiệu lực thi hành từ ngày 01 tháng 8 năm 2099. 2. Luật Đất đai số 45/2013/QH13 hết hiệu lực kể từ ngày Luật này có hiệu lực thi hành. 3. Nghị định số 43/2014/NĐ-CP hết hiệu lực.' : 'KIỂM THỬ', nguon: 'vbpl', nguon_url: 'https://vbpl.vn/kt' }, 1, now);
   const t = oldTargets(db);
   assert.deepEqual(t.map((x) => [x.so_hieu, x.thay_bang, x.ten_moi]), [['45/2013/QH13', '31/2099/QH15', 'Luật Đất đai KIỂM THỬ']], 'chỉ luật của Quốc hội, năm ≤ 2014');
-  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 2 điều', now]);
+  // Lần loại của bản 1.5.0 (không ghi tệp đã thử, khi chưa đọc được Word 97-2003 và phông TCVN3): được thử lại.
+  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 0 điều từ tệp đính kèm, không đưa vào kho', now]);
+  assert.equal(oldTargets(db).length, 1);
+  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (?,?,?,?,?)', [1, 'vanbanchinhphu', 'x', 'Phiên bản cũ 45/2013/QH13: chỉ tách được 2 điều từ tệp đính kèm, không đưa vào kho (45.pdf: PDF có lớp chữ, 300 ký tự, 2 điều)', now]);
   assert.equal(oldTargets(db).length, 0);
 });
 
@@ -259,12 +262,13 @@ test('phiên bản cũ: tìm đúng số hiệu trên cổng, nhận dạng ch�
   const { PAGES } = await import('../fixtures/pages');
   assert.equal(ngayHieuLucTrongVanBan([{ tieu_de: 'Hiệu lực thi hành', noi_dung: 'Luật này có hiệu lực thi hành từ ngày 1 tháng 7 năm 2014.' }]), '2014-07-01');
   assert.equal(ngayHieuLucTrongVanBan([{ tieu_de: 'Phạm vi', noi_dung: 'có hiệu lực từ ngày 1 tháng 7 năm 2014' }]), '');
+  assert.equal(ngayHieuLucTrongVanBan([{ tieu_de: 'Hiệu lục thí hành', noi_dung: 'Luật này có hiệu lực thi hành từ ngày 01/7/2014.' }]), '2014-07-01', 'tiêu đề OCR sai, ngày viết dạng số');
   const G = 'https://vanban.chinhphu.vn'; const list = `${G}/he-thong-van-ban?classid=1&mode=1&typegroupid=3`;
   const vb: any[] = []; const dieu: any[] = []; const old: string[] = []; const rej: string[] = []; const posts: string[] = [];
   const text = ['LUẬT ĐẤT ĐAI KIỂM THỬ', ...Array.from({ length: 12 }, (_, i) => `Điều ${i + 1}. Quy định KIỂM THỬ ${i + 1}\nNội dung điều ${i + 1} KIỂM THỬ.`), 'Điều 13. Hiệu lực thi hành\nLuật này có hiệu lực thi hành từ ngày 01 tháng 7 năm 2014.'].join('\n');
   const ctx: any = {
     oldTargets: () => [{ so_hieu: '45/2013/QH13', thay_bang: '31/2099/QH15', ten_moi: 'Luật Đất đai KIỂM THỬ', can_cu: 'Điều 60 của văn bản số 31/2099/QH15' }],
-    tryGet: async (u: string) => (u === list ? { text: PAGES[list].text } : u === `${G}/?pageid=27160&docid=88001` ? { text: '<a href="https://datafiles.chinhphu.vn/cpp/files/vbpq/2013/12/45.pdf">Tải</a>' } : u.endsWith('45.pdf') ? { text: '', bytes: new Uint8Array([1, 2, 3]) } : null),
+    tryGet: async (u: string) => (u === list ? { text: PAGES[list].text } : u === `${G}/?pageid=27160&docid=88001` ? { text: '<a href="https://datafiles.chinhphu.vn/cpp/files/vbpq/2013/12/45.pdf">Tải</a>' } : u.endsWith('45.pdf') ? { text: '', bytes: new Uint8Array(Buffer.from('%PDF-1.4 KIỂM THỬ')) } : null),
     tryPost: async (_u: string, f: Record<string, string>) => { const kw = Object.entries(f).find(([k]) => /txtSearchKeyword$/.test(k))![1]; posts.push(kw); return { text: `<table><tr><td><a href="/?pageid=27160&docid=88002">45/2013/QH99</a></td><td>29/11/2013</td><td><a href="/?pageid=27160&docid=88002">Luật khác</a></td></tr><tr><td><a href="/?pageid=27160&docid=88001">45/2013/QH13</a></td><td>29/11/2013</td><td><a href="/?pageid=27160&docid=88001">Luật Đất đai</a></td></tr></table>` }; },
     ocr: async () => text,
     emitVanBan: (r: any) => vb.push(r), emitDieu: (r: any) => dieu.push(r), markOld: (s: string) => old.push(s), reject: (_u: string, l: string) => rej.push(l), log: () => {},
@@ -278,4 +282,39 @@ test('phiên bản cũ: tìm đúng số hiệu trên cổng, nhận dạng ch�
   ctx.ocr = async () => 'Điều 1. Một điều\nNội dung.'; vb.length = 0; old.length = 0;
   await fillOldVersions(ctx);
   assert.equal(vb.length, 0); assert.equal(old.length, 0); assert.match(rej[0], /^Phiên bản cũ 45\/2013\/QH13: chỉ tách được \d+ điều/);
+  assert.match(rej[0], /không đưa vào kho \(45\.pdf: /, 'lý do ghi rõ tệp đã thử');
+});
+
+test('bản cũ 1.5.1: đọc Word 97-2003, đổi phông TCVN3, chọn tệp đính kèm tách được nhiều điều, ghi lại từng tệp đã thử', async () => {
+  const { doc97ToText, isDoc97 } = await import('../../src/shared/doc97');
+  const { fixLegacyVn, looksTcvn3, tcvn3ToUnicode } = await import('../../src/shared/legacyvn');
+  const { docToanVanCu } = await import('../../src/ingest/adapters/vanbanchinhphu');
+  const { splitArticles } = await import('../../src/ingest/adapters/vbpl');
+  const { DOC_UNICODE, DOC_TCVN3, RTF_TCVN3 } = await import('../fixtures/doc97');
+  const { isRtf, rtfToText } = await import('../../src/shared/rtf');
+  const du = new Uint8Array(Buffer.from(DOC_UNICODE, 'base64')); const dt = new Uint8Array(Buffer.from(DOC_TCVN3, 'base64'));
+  assert.ok(isDoc97(du)); assert.ok(!isDoc97(new Uint8Array(Buffer.from('%PDF-1.4'))));
+  const tu = doc97ToText(du);
+  assert.match(tu, /Điều 1\. Tiêu đề điều 1/); assert.equal(splitArticles(tu).length, 15); assert.equal(fixLegacyVn(tu).doi, false, 'chữ Unicode giữ nguyên');
+  const tt = doc97ToText(dt);
+  assert.ok(looksTcvn3(tt)); const fx = fixLegacyVn(tt); assert.ok(fx.doi);
+  assert.match(fx.text, /Điều 1\. Phạm vi điều chỉnh/); assert.match(fx.text, /Luật này quy định/);
+  assert.equal(tcvn3ToUnicode('§Êt ®ai'), 'Đất đai');
+  assert.throws(() => doc97ToText(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(600).fill(0)])));
+  const rt = new Uint8Array(Buffer.from(RTF_TCVN3, 'base64')); assert.ok(isRtf(rt));
+  assert.match(fixLegacyVn(rtfToText(rt)).text, /Điều 14\. Nội dung 14/);
+  assert.equal(rtfToText(String.raw`{\rtf1{\fonttbl{\f0 Times;}}\uc1 \u272?i\u7873?u 1.\par Lu\'e2t}`), 'Điều 1.\nLuât');
+  // Tệp đính kèm: .doc chữ TCVN3 tách đủ điều; PDF lớp chữ ít điều thì OCR.
+  const many = Array.from({ length: 12 }, (_, i) => `§iÒu ${i + 1}. Quy ®Þnh ${i + 1}\nNéi dung.`).join('\n');
+  const logs: string[] = [];
+  const ctx: any = { tryGet: async (u: string) => (u.endsWith('.rtf') ? { text: '', bytes: rt } : u.endsWith('.doc') ? { text: '', bytes: dt } : u.endsWith('a.pdf') ? { text: '', bytes: new Uint8Array(Buffer.from('%PDF-1.4 x')) } : null), ocr: async () => many.replace(/§iÒu/g, 'Điều'), log: (m: string) => logs.push(m) };
+  const r1 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/a.doc'], '1/2003/QH11');
+  assert.equal(r1.arts.length, 14); assert.equal(r1.ocr, false); assert.match(r1.thu[0], /a\.doc: Word 97-2003, đổi phông TCVN3, \d+ ký tự, 14 điều/);
+  const r4 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/13971_l19qh.rtf'], '19/2003/QH11');
+  assert.equal(r4.arts.length, 14); assert.match(r4.thu[0], /RTF, đổi phông TCVN3/);
+  const r2 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/a.pdf', 'https://datafiles.chinhphu.vn/x/b.pdf'], '1/2003/QH11');
+  assert.equal(r2.ocr, true); assert.equal(r2.arts.length, 12);
+  assert.equal(r2.thu.length, 1, 'đủ điều thì không tải tệp sau');
+  const r3 = await docToanVanCu(ctx, ['https://datafiles.chinhphu.vn/x/b.pdf', 'https://datafiles.chinhphu.vn/x/c.txt'], '1/2003/QH11');
+  assert.equal(r3.arts.length, 0); assert.deepEqual(r3.thu, ['b.pdf: không tải được', 'c.txt: không tải được']);
 });

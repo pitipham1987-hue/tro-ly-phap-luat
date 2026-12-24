@@ -12,6 +12,11 @@
 
 Cài bản mới đè lên bản cũ giữ nguyên dữ liệu và cài đặt. Khi gỡ trong "Apps & features", ứng dụng hỏi có xóa dữ liệu đã thu thập hay không.
 
+## Có gì mới trong bản 1.5.2
+
+- **Đọc thêm tệp luật cũ:** nhiều luật cũ trên vanban.chinhphu.vn chỉ đính kèm tệp Word 97-2003 (.doc) hoặc RTF, gõ bằng phông TCVN3 (.VnTime). Bộ thu thập nay đọc được .doc, .docx, RTF; đổi chữ phông TCVN3 ("§iÒu") sang Unicode; PDF có lớp chữ hỏng thì nhận dạng chữ (OCR). Khi không đưa vào kho, lý do ghi rõ từng tệp đã thử. Các lần loại của bản 1.5.1 (chưa đọc được các tệp này) được thử lại.
+- Ngày có hiệu lực của bản cũ: đọc cả khi tiêu đề điều bị OCR đọc sai hoặc ngày viết dạng số (01/7/2014).
+
 ## Có gì mới trong bản 1.5.1
 
 - **Phiên bản luật cũ từ vanban.chinhphu.vn:** vbpl.vn không có các phiên bản cũ của bộ luật, luật nền tảng. Bộ thu thập đọc điều "Hiệu lực thi hành" của các luật, bộ luật lớn trong kho (≥ 50 điều) để biết văn bản nào đã bị thay thế (chỉ văn bản của Quốc hội, năm ≤ 2014), tìm đúng số hiệu đó trên cổng vanban.chinhphu.vn, lấy toàn văn từ tệp PDF đính kèm (thường là ảnh quét, nhận dạng chữ OCR, có đánh dấu), đọc ngày có hiệu lực trong chính văn bản, rồi lưu là phiên bản cũ. Tách được dưới 10 điều thì không đưa vào kho và không thử lại trong 30 ngày. Kho đã có văn bản thì không tải lại.
