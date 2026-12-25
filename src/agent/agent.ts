@@ -6,7 +6,7 @@ import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
 import { MIN_TOP_WEIGHTED } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
 import { queryVariants, rephraseSuggestions } from '../retrieval/query';
-import { caseInScope, tenPhamVi } from '../shared/scope';
+import { caseInScope, lawInScope, tenPhamVi } from '../shared/scope';
 import type { DomainScore } from '../retrieval/domain';
 
 export const NOT_FOUND = 'Không tìm thấy căn cứ phù hợp trong kho dữ liệu.';
@@ -107,7 +107,8 @@ export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?
   }
   const laws: LawRow[] = [...r.laws];
   // Điều luật vụ án viện dẫn: bỏ phiên bản cũ (chỉ dùng khi tra theo thời điểm), để câu trả lời thường chỉ nêu luật hiện hành.
-  for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!rt.isOld(l.so_hieu_van_ban) && !laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
+  // Bản 1.6.0: chỉ lấy điều luật của vụ án tìm được (không lấy của án lệ thêm vào từ đồ thị), và phải thuộc phạm vi đang chọn.
+  for (const c of r.cases) for (const l of rt.lawsOfCase(c)) if (!rt.isOld(l.so_hieu_van_ban) && lawInScope(scope, l) && !laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
   const card = (l: LawRow) => lawCard(l, rt.validity.the(l.so_hieu_van_ban, l.tinh_trang_hieu_luc));
 
   if (!cases.length && !laws.length) return notFound(rt, question, scope, qv, dom);

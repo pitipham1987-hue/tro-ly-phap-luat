@@ -161,7 +161,11 @@ export function oldTargets(db: Db, max = 8): OldTarget[] {
 export function incompleteCodes(db: Db): IncompleteCode[] {
   const out: IncompleteCode[] = [];
   const vb = db.all("SELECT so_hieu, ten, nguon_url FROM van_ban WHERE nguon='vanbanchinhphu' AND lower(ten) LIKE 'bộ luật%'") as any[];
+  // Đã thử trong 30 ngày mà không tách thêm được điều nào: không tải lại (tệp lớn, có khi phải nhận dạng chữ).
+  const tu = new Date(Date.now() - 30 * 86400000).toISOString();
+  const daThu = new Set(db.all("SELECT ly_do FROM ban_ghi_loai WHERE ly_do LIKE 'Bổ sung điều %' AND thoi_gian >= ?", [tu]).map((r) => vkey(String(r.ly_do).replace(/^Bổ sung điều\s+(\S+?):.*$/u, '$1'))));
   for (const v of vb) {
+    if (daThu.has(vkey(v.so_hieu))) continue;
     const rows = db.all("SELECT dieu, tieu_de FROM dieu_luat WHERE lower(so_hieu_van_ban)=lower(?) AND nguon='vanbanchinhphu'", [v.so_hieu]) as any[];
     if (rows.length < 50) continue; // chưa lấy trọn (luồng khác lo), không phải bộ luật bị cắt
     const co = [...new Set(rows.map((r) => Number(String(r.dieu).replace(/^Điều\s+/u, '').match(/^\d+/)?.[0] || NaN)).filter((n) => n > 0))].sort((a, b) => a - b);

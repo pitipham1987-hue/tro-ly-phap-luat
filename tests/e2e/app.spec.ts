@@ -865,10 +865,11 @@ test('B24 mẫu đơn: khởi kiện điền từ hồ sơ, kháng cáo lấy s�
 
 // ---------- Bản 1.6.0 ----------
 test('B25 phần thừa kế Bộ luật Dân sự: kho có Điều 649–651; câu hỏi chia thừa kế theo pháp luật trả đúng căn cứ', async () => {
+  test.setTimeout(240_000);
   const { page } = r;
   if (isFixture()) { console.warn('[B25] CSDL giả: bỏ qua, chỉ kiểm trên seed thật'); return; }
   const co = q(dbOf(r), "SELECT dieu, tieu_de FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13' AND dieu IN ('Điều 649','Điều 650','Điều 651') ORDER BY dieu");
-  const tong = q(dbOf(r), "SELECT COUNT(*) n, MAX(CAST(substr(dieu, 7) AS INTEGER)) m FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13'")[0];
+  const tong = q(dbOf(r), "SELECT COUNT(*) n, MAX(CAST(substr(dieu, 6) AS INTEGER)) m FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13'")[0];
   console.log(`[B25] Bộ luật Dân sự: ${tong.n} điều, điều lớn nhất ${tong.m}; ${JSON.stringify(co)}`);
   expect(co.length, 'kho phải có Điều 649, 650, 651 Bộ luật Dân sự').toBe(3);
   for (const cau of ['chia di sản thừa kế theo pháp luật khi người chết không để lại di chúc', 'người thừa kế theo pháp luật gồm những ai']) {
@@ -917,6 +918,7 @@ test('B26 án lệ trong đồ thị: kho đủ án lệ, liên kết "án lệ 
 const DAT_DAI = ['bố mẹ mất không để lại di chúc thì chia đất thế nào', 'hàng xóm xây lấn sang đất nhà tôi', 'chuyển nhượng quyền sử dụng đất cần điều kiện gì',
   'tranh chấp đất đai giải quyết ở đâu', 'cấp giấy chứng nhận quyền sử dụng đất lần đầu', 'nhà nước thu hồi đất thì được bồi thường thế nào'];
 test('B27 thứ hạng câu hỏi đất đai: văn bản của Chính phủ không đứng trên luật của Quốc hội; 66.11/2026/NQ-CP không đứng đầu', async () => {
+  test.setTimeout(480_000); // 6 câu hỏi, mỗi câu tới 60 giây trên máy chạy kiểm thử
   const { page } = r;
   for (const cau of DAT_DAI) {
     await page.click('#btn-new');

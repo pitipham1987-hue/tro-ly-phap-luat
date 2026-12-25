@@ -74,6 +74,11 @@ test('kho thiếu điều "Hiệu lực thi hành": nhận ra bộ luật chưa 
   assert.equal(ctx.emitted[0].nguon_url, url);
   for (const r of ctx.emitted) db.upsertDieu(r, 2, NOW);
   assert.deepEqual(incompleteCodes(db), []);
+  // Lần thử không tách thêm được điều nào: không tải lại trong 30 ngày.
+  db.run('DELETE FROM dieu_luat WHERE so_hieu_van_ban=? AND dieu=?', ['99/2099/QH99', 'Điều 64']);
+  assert.equal(incompleteCodes(db).length, 1);
+  db.run('INSERT INTO ban_ghi_loai (lan_chay_id, nguon, url, ly_do, thoi_gian) VALUES (1, ?, ?, ?, ?)', ['vanbanchinhphu', url, 'Bổ sung điều 99/2099/QH99: không tách thêm được điều nào', new Date().toISOString()]);
+  assert.deepEqual(incompleteCodes(db), []);
   db.close();
 });
 
