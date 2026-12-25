@@ -218,8 +218,47 @@ async function diagKho() {
   db.close();
 }
 
+/** Bản 1.6.0, chẩn đoán nguồn: tệp PDF (số trang, lớp chữ, bản OCR đã lưu theo mã băm) và cách phân trang danh sách án lệ. */
+async function diagNguon() {
+  const f = new PoliteFetcher({ log: (m) => console.log(m), fetchImpl: FETCH });
+  const so = (d: string) => Number(String(d).replace(/^Điều\s+/u, '').match(/^\d+/)?.[0] || NaN);
+  const tom = (t: string) => {
+    const a = splitArticles(t); const ns = [...new Set(a.map((x) => so(x.dieu)).filter((x) => x > 0))].sort((x, y) => x - y);
+    return { so_dieu: a.length, khac_nhau: ns.length, dau: ns[0], cuoi: ns[ns.length - 1], co_649_651: [649, 650, 651].filter((n) => ns.includes(n)), cuoi_tieu_de: a.slice(-2).map((x) => x.dieu + '. ' + x.tieu_de.slice(0, 60)) };
+  };
+  for (const u of (process.env.DIAG_PDF || '').split(/\s+/).filter(Boolean)) {
+    try {
+      const r = await f.get(u); if (!r.bytes) { console.log('PDF', u, 'không phải tệp nhị phân', r.contentType); continue; }
+      const h = crypto.createHash('sha256').update(r.bytes).digest('hex');
+      const { getDocumentProxy } = await import('unpdf');
+      const doc = await getDocumentProxy(new Uint8Array(r.bytes)); const pages = doc.numPages; await doc.destroy();
+      const t = await pdfToText(r.bytes).catch(() => '');
+      const cache = process.env.OCR_TEXT_CACHE ? path.join(process.env.OCR_TEXT_CACHE, h + '.txt') : '';
+      const o = cache && fs.existsSync(cache) ? fs.readFileSync(cache, 'utf8') : '';
+      console.log('PDF', JSON.stringify({ u, bytes: r.bytes.length, sha256: h.slice(0, 16), pages, lop_chu: t.replace(/\s+/g, '').length, lop_chu_dieu: tom(t), ocr_da_luu: !!o, ocr: o ? tom(o) : null }));
+      if (o) { const i = o.search(/Điều\s+64[89]/u); console.log('OCR649', JSON.stringify(i >= 0 ? o.slice(i, i + 600) : o.slice(-800))); }
+    } catch (e: any) { console.log('PDF', u, 'LOI', e?.message || e); }
+  }
+  if (process.env.DIAG_ANLE) {
+    const DETAIL = /chitietanle\?dDocName=([A-Z0-9]+)/gi;
+    const all = new Set<string>();
+    for (const tmpl of process.env.DIAG_ANLE.split(/\s+/).filter(Boolean)) {
+      for (let p = 0; p < 15; p++) {
+        const u = tmpl.replace('{p}', String(p));
+        const r = await f.get(u).catch((e) => { console.log('ANLE LOI', u, e?.message); return null; }); if (!r) break;
+        const ids = [...new Set([...r.text.matchAll(DETAIL)].map((m) => m[1]))];
+        const moi = ids.filter((x) => !all.has(x)); moi.forEach((x) => all.add(x));
+        const nav = [...new Set([...r.text.matchAll(/(?:selectedPage|page|trang)[^"'<>]{0,80}/gi)].map((m) => m[0]))].slice(0, 12);
+        console.log('ANLE', JSON.stringify({ u, so_lien_ket: ids.length, moi: moi.length, tong: all.size, nav: p === 0 ? nav : undefined, js: p === 0 ? [...new Set([...r.text.matchAll(/on[a-z]+="[^"]*(?:age|trang)[^"]*"/gi)].map((m) => m[0]))].slice(0, 6) : undefined }));
+        if (!moi.length || !tmpl.includes('{p}')) break;
+      }
+    }
+  }
+}
+
 async function main() {
   if (args.includes('--diag-kho')) return diagKho();
+  if (args.includes('--diag-nguon')) return diagNguon();
   if (args.includes('--diag-stats')) return diagStats();
   if (args.includes('--diag-search')) return diagSearch();
   if (args.includes('--diag')) return diag();

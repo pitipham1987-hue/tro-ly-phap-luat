@@ -39,6 +39,14 @@ on:
         description: 'Chan doan kho tren seed da luu (dieu thieu, an le, lien ket)'
         type: boolean
         default: false
+      pdf:
+        description: 'Tep PDF can xem so trang, lop chu, ban OCR da luu (cach nhau boi dau cach)'
+        required: false
+        default: ''
+      anle:
+        description: 'Mau URL danh sach an le, {p} = so trang (cach nhau boi dau cach)'
+        required: false
+        default: ''
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -77,6 +85,12 @@ jobs:
           Copy-Item (Join-Path '${{ github.workspace }}\..\..\tlpl-seed-cache' 'seed.sqlite') seed\ -Force
           npx electron dist/seed-electron.js --diag-stats
           npx electron dist/seed-electron.js --diag-search
+      - name: Chan doan nguon (PDF, phan trang an le)
+        if: ${{ inputs.pdf != '' || inputs.anle != '' }}
+        env:
+          DIAG_PDF: ${{ inputs.pdf }}
+          DIAG_ANLE: ${{ inputs.anle }}
+        run: npx electron dist/seed-electron.js --diag-nguon
       - name: Chan doan kho tren seed da luu
         if: ${{ inputs.kho }}
         run: |
