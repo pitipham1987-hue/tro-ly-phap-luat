@@ -35,6 +35,10 @@ on:
         description: 'So mau doi chieu link tren seed da luu (de trong = bo qua)'
         required: false
         default: ''
+      kho:
+        description: 'Chan doan kho tren seed da luu (dieu thieu, an le, lien ket)'
+        type: boolean
+        default: false
       chi_chan_doan:
         description: 'Chỉ chẩn đoán (bỏ bước thăm dò)'
         type: boolean
@@ -73,6 +77,12 @@ jobs:
           Copy-Item (Join-Path '${{ github.workspace }}\..\..\tlpl-seed-cache' 'seed.sqlite') seed\ -Force
           npx electron dist/seed-electron.js --diag-stats
           npx electron dist/seed-electron.js --diag-search
+      - name: Chan doan kho tren seed da luu
+        if: ${{ inputs.kho }}
+        run: |
+          New-Item -ItemType Directory -Force seed | Out-Null
+          Copy-Item (Join-Path '${{ github.workspace }}\..\..\tlpl-seed-cache' 'seed.sqlite') seed\ -Force
+          npx electron dist/seed-electron.js --diag-kho
       - name: Doi chieu link tren seed da luu
         if: ${{ inputs.kiem_link != '' }}
         env:

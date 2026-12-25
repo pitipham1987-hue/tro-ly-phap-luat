@@ -195,7 +195,31 @@ async function diagStats() {
   db.close();
 }
 
+/** Bản 1.6.0, chẩn đoán kho (chỉ đọc): điều luật thiếu của các bộ luật lớn, án lệ và liên kết án lệ, trích dẫn án lệ trong bản án. */
+async function diagKho() {
+  const db = await Db.open(seedFile, path.join(__dirname, 'sql-wasm.wasm'));
+  const show = (t: string, rows: any[]) => { console.log('== ' + t); for (const r of rows) console.log('  ' + JSON.stringify(r)); };
+  const so = (d: string) => Number(String(d).replace(/^Điều\s+/u, '').match(/^\d+/)?.[0] || NaN);
+  for (const v of db.all("SELECT so_hieu_van_ban s, nguon, COUNT(*) n, MIN(nguon_url) url FROM dieu_luat GROUP BY so_hieu_van_ban, nguon HAVING n >= 50 ORDER BY n DESC")) {
+    const ns = [...new Set(db.all('SELECT dieu FROM dieu_luat WHERE so_hieu_van_ban=? AND nguon=?', [v.s, v.nguon]).map((r) => so(String(r.dieu))).filter((x) => x > 0))].sort((a, b) => a - b);
+    const max = ns[ns.length - 1] || 0; const gaps: string[] = []; let i = 1;
+    for (const n of ns) { if (n > i) gaps.push(n - 1 > i ? `${i}-${n - 1}` : String(i)); i = n + 1; }
+    console.log('KHO-LUAT', JSON.stringify({ so_hieu: v.s, nguon: v.nguon, so_dieu: v.n, khac_nhau: ns.length, lon_nhat: max, thieu: gaps.slice(0, 40), url: v.url }));
+  }
+  show('blds_600_700', db.all("SELECT dieu, substr(tieu_de,1,60) t, length(noi_dung) l FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13' AND CAST(substr(dieu, 7) AS INTEGER) BETWEEN 600 AND 700 ORDER BY CAST(substr(dieu, 7) AS INTEGER)"));
+  show('blds_cuoi', db.all("SELECT dieu, substr(tieu_de,1,60) t, substr(replace(noi_dung, char(10), ' '), -300) cuoi FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13' ORDER BY CAST(substr(dieu, 7) AS INTEGER) DESC LIMIT 3"));
+  show('loai_blds', db.all("SELECT nguon, url, ly_do, thoi_gian FROM ban_ghi_loai WHERE ly_do LIKE '%91/2015%' OR ly_do LIKE '%Dân sự%' ORDER BY id DESC LIMIT 30"));
+  show('anh_xa_dan_su', db.all("SELECT * FROM anh_xa_luat WHERE ten_trich_dan LIKE '%ân sự%'"));
+  show('an_le', db.all("SELECT id, so_hieu, substr(ten,1,90) ten, loai_an, length(noi_dung_an_le) lnd, length(nhan_dinh) lnh, dieu_luat_trich, truong_thieu FROM vu_an WHERE loai_ban_ghi='an_le' ORDER BY id"));
+  show('an_le_tom_tat_mau', db.all("SELECT so_hieu, substr(replace(tom_tat, char(10), ' | '),1,900) tt FROM vu_an WHERE loai_ban_ghi='an_le' ORDER BY id DESC LIMIT 4"));
+  show('ban_an_nhac_an_le', db.all("SELECT id, so_hieu, substr(replace(coalesce(nhan_dinh,'') || ' ' || coalesce(ket_qua,'') || ' ' || coalesce(tom_tat,''), char(10), ' '), max(1, instr(lower(coalesce(nhan_dinh,'') || ' ' || coalesce(ket_qua,'') || ' ' || coalesce(tom_tat,'')), 'án lệ') - 120), 300) ctx FROM vu_an WHERE loai_ban_ghi <> 'an_le' AND lower(coalesce(nhan_dinh,'') || ' ' || coalesce(ket_qua,'') || ' ' || coalesce(tom_tat,'')) LIKE '%án lệ%' LIMIT 30"));
+  show('lien_ket', db.all("SELECT l.loai, l.tu_loai, l.den_loai, coalesce(v.loai_ban_ghi,'') tu_ban_ghi, COUNT(*) n FROM lien_ket l LEFT JOIN vu_an v ON l.tu_loai='vu_an' AND v.id = CAST(l.tu AS INTEGER) GROUP BY 1,2,3,4 ORDER BY n DESC"));
+  show('tong', db.all("SELECT loai_ban_ghi, nguon, COUNT(*) n FROM vu_an GROUP BY 1,2"));
+  db.close();
+}
+
 async function main() {
+  if (args.includes('--diag-kho')) return diagKho();
   if (args.includes('--diag-stats')) return diagStats();
   if (args.includes('--diag-search')) return diagSearch();
   if (args.includes('--diag')) return diag();
