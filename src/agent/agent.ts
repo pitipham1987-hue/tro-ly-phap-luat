@@ -6,7 +6,7 @@ import type { CaseRow, LawRow, Retrievers } from '../retrieval/retrievers';
 import { MIN_TOP_WEIGHTED } from '../retrieval/retrievers';
 import type { LlmClient } from './llm';
 import { queryVariants, rephraseSuggestions } from '../retrieval/query';
-import { tenPhamVi } from '../shared/scope';
+import { caseInScope, tenPhamVi } from '../shared/scope';
 import type { DomainScore } from '../retrieval/domain';
 
 export const NOT_FOUND = 'Không tìm thấy căn cứ phù hợp trong kho dữ liệu.';
@@ -67,8 +67,8 @@ export function retrieve(rt: Retrievers, question: string, scope: PhamVi, qv?: F
   let ok = lexBest >= MIN_TOP_WEIGHTED;
   let semLaws: LawRow[] = []; let semCases: CaseRow[] = []; let semTop = 0;
   if (qv && rt.hasVectors) {
-    const sl = rt.semanticLaws(qv, 6, scope); const sc = rt.semanticCases(qv, scope, 4);
-    semTop = Math.max(0, sl[0]?.sim ?? 0, sc[0]?.sim ?? 0);
+    const sl = rt.semanticLaws(qv, 6, scope, undefined, question); const sc = rt.semanticCases(qv, scope, 4);
+    semTop = Math.max(0, ...sl.map((x) => x.sim), sc[0]?.sim ?? 0);
     ok = semTop >= SEM.FOUND || lexBest >= MIN_TOP_WEIGHTED;
     // Câu hỏi ngoài lĩnh vực pháp luật (nấu ăn, thời tiết...): dù trùng vài từ khóa cũng không trả lời.
     if (dom && !dom.isLegal && lexBest < SEM.LEX_OVERRIDE) ok = false;
@@ -85,9 +85,26 @@ export function retrieve(rt: Retrievers, question: string, scope: PhamVi, qv?: F
   return { ok, laws: fuse(lawLists, 3), cases: fuse(caseLists, 3), lexBest, semTop };
 }
 
+/** Án lệ có liên kết "án lệ về điều này" tới một trong các điều luật (theo thứ tự điều), trong phạm vi đang chọn. */
+export function anLeCuaDieu(rt: Retrievers, lawIds: number[], scope: PhamVi): CaseRow | undefined {
+  for (const id of lawIds) {
+    for (const [cid, x] of rt.graph.vuAnCuaDieu([id])) {
+      if (!x.loai.includes('an_le_dieu')) continue;
+      const c = rt.caseRow(cid);
+      if (c && c.loai_ban_ghi === 'an_le' && caseInScope(scope, c)) return c;
+    }
+  }
+  return undefined;
+}
+
 export function buildAnswer(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32Array | null, dom?: DomainScore | null): AgentAnswer {
   const r = retrieve(rt, question, scope, qv, dom);
-  const cases = r.cases;
+  const cases = [...r.cases];
+  // Bản 1.6.0: điều luật tìm được có án lệ (đồ thị: "án lệ về điều này") mà chưa có án lệ nào trong kết quả: thêm một án lệ.
+  if (!cases.some((c) => c.loai_ban_ghi === 'an_le')) {
+    const al = anLeCuaDieu(rt, r.laws.map((l) => l.id), scope);
+    if (al && !cases.some((c) => c.id === al.id)) cases.push(al);
+  }
   const laws: LawRow[] = [...r.laws];
   // Điều luật vụ án viện dẫn: bỏ phiên bản cũ (chỉ dùng khi tra theo thời điểm), để câu trả lời thường chỉ nêu luật hiện hành.
   for (const c of cases) for (const l of rt.lawsOfCase(c)) if (!rt.isOld(l.so_hieu_van_ban) && !laws.some((x) => x.id === l.id) && laws.length < 5) laws.push(l);
@@ -140,7 +157,7 @@ function notFound(rt: Retrievers, question: string, scope: PhamVi, qv?: Float32A
   const ngoaiLinhVuc = !!dom && !dom.isLegal;
   const near: LawRow[] = [];
   if (!ngoaiLinhVuc) {
-    const sem = qv && rt.hasVectors ? rt.semanticLaws(qv, 2, scope).filter((x) => x.sim >= SEM.FOUND - 0.06).map((x) => x.item) : [];
+    const sem = qv && rt.hasVectors ? rt.semanticLaws(qv, 2, scope, undefined, question).filter((x) => x.sim >= SEM.FOUND - 0.06).map((x) => x.item) : [];
     const lex = rt.nearLaws(question, 2, scope).filter((h: any) => h.coverageW >= 0.25).map((h: any) => h.item as LawRow);
     for (const l of [...sem, ...lex]) if (!near.some((x) => x.id === l.id) && near.length < 2) near.push(l);
   }

@@ -6,6 +6,8 @@ import { BlockedError, OfflineError, PoliteFetcher } from './http';
 import type { Adapter, IncompleteCode, IngestContext, OldTarget } from './types';
 import { key as vkey, lienKetTuNoiDung } from '../retrieval/validity';
 import { anleAdapter } from './adapters/anle';
+import { normSoHieu } from '../shared/text';
+const normSoHieuVuAn = (s: string) => normSoHieu(s).toLowerCase();
 import { congbobananAdapter } from './adapters/congbobanan';
 import { vbplAdapter } from './adapters/vbpl';
 import { vanbanchinhphuAdapter } from './adapters/vanbanchinhphu';
@@ -102,6 +104,7 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
       },
       log: (m) => log(m),
       knownCase: (s, n) => db.knownCase(s, n),
+      caseNeedsRefresh: (s, n) => n === 'anle' && !!db.get("SELECT 1 FROM vu_an WHERE so_hieu_chuan=? AND nguon='anle' AND loai_ban_ghi='an_le' AND coalesce(tom_tat,'') NOT LIKE '%Quy định của pháp luật liên quan đến án lệ:%'", [normSoHieuVuAn(s)]),
       citedLaws: () => db.citedLaws(),
       limits: { maxCases: opts.maxCases ?? 40, maxListPages: opts.maxListPages ?? 3, full: !!opts.full },
       saveRaw: opts.saveRaw,

@@ -862,3 +862,74 @@ test('B24 mẫu đơn: khởi kiện điền từ hồ sơ, kháng cáo lấy s�
   await expect(page.locator('[data-f="so_ban_an"]')).toHaveValue('77/2099/DS-ST');
   expect(r.errors).toEqual([]);
 });
+
+// ---------- Bản 1.6.0 ----------
+test('B25 phần thừa kế Bộ luật Dân sự: kho có Điều 649–651; câu hỏi chia thừa kế theo pháp luật trả đúng căn cứ', async () => {
+  const { page } = r;
+  if (isFixture()) { console.warn('[B25] CSDL giả: bỏ qua, chỉ kiểm trên seed thật'); return; }
+  const co = q(dbOf(r), "SELECT dieu, tieu_de FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13' AND dieu IN ('Điều 649','Điều 650','Điều 651') ORDER BY dieu");
+  const tong = q(dbOf(r), "SELECT COUNT(*) n, MAX(CAST(substr(dieu, 7) AS INTEGER)) m FROM dieu_luat WHERE so_hieu_van_ban='91/2015/QH13'")[0];
+  console.log(`[B25] Bộ luật Dân sự: ${tong.n} điều, điều lớn nhất ${tong.m}; ${JSON.stringify(co)}`);
+  expect(co.length, 'kho phải có Điều 649, 650, 651 Bộ luật Dân sự').toBe(3);
+  for (const cau of ['chia di sản thừa kế theo pháp luật khi người chết không để lại di chúc', 'người thừa kế theo pháp luật gồm những ai']) {
+    await page.click('#btn-new');
+    const box = await ask(page, cau, 'tat_ca');
+    await expect(box, cau).toHaveAttribute('data-mode', 'found');
+    const laws = await box.locator('[data-card="luat"]').evaluateAll((els) => els.map((e) => `${(e as HTMLElement).dataset.soHieu} ${(e as HTMLElement).dataset.dieu}`));
+    console.log(`[B25] ${cau} => ${laws.join(' | ')}`);
+    expect(laws.some((l) => /^91\/2015\/QH13 Điều 6(49|50|51)\b/.test(l)), `${cau}: ${laws.join(' | ')}`).toBe(true);
+  }
+  await shot(page, { path: path.join(SHOTS, '27-thua-ke.png') });
+  expect(r.errors).toEqual([]);
+});
+
+test('B26 án lệ trong đồ thị: kho đủ án lệ, liên kết "án lệ về điều này" có căn cứ, hiện trong thẻ Liên kết của điều luật', async () => {
+  const { page } = r;
+  await poll(() => Number(q(dbOf(r), "SELECT COUNT(*) n FROM lien_ket")[0].n) > 0).toBe(true);
+  const soAnLe = Number(q(dbOf(r), "SELECT COUNT(*) n FROM vu_an WHERE loai_ban_ghi='an_le'")[0].n);
+  const lk = q(dbOf(r), "SELECT loai, COUNT(*) n FROM lien_ket WHERE loai IN ('an_le_dieu','ap_dung_an_le','nguon_an_le') GROUP BY loai");
+  const coPl = Number(q(dbOf(r), "SELECT COUNT(*) n FROM vu_an WHERE loai_ban_ghi='an_le' AND tom_tat LIKE '%Quy định của pháp luật liên quan đến án lệ:%'")[0].n);
+  console.log(`[B26] ${soAnLe} án lệ, ${coPl} có mục pháp luật liên quan; liên kết án lệ: ${JSON.stringify(lk)}`);
+  if (!isFixture()) expect(soAnLe, 'seed thật phải có từ 85 án lệ').toBeGreaterThanOrEqual(85);
+  const e = q(dbOf(r), `SELECT l.den id, d.dieu, d.so_hieu_van_ban so, d.tieu_de, l.tu, l.can_cu FROM lien_ket l JOIN dieu_luat d ON d.id = CAST(l.den AS INTEGER) WHERE l.loai='an_le_dieu' ORDER BY (l.can_cu LIKE '%pháp luật liên quan%') DESC, l.id LIMIT 1`)[0];
+  if (isFixture() && !e) { console.warn('[B26] CSDL giả không có liên kết án lệ - điều luật'); return; }
+  expect(e, 'phải có ít nhất một liên kết án lệ -> điều luật').toBeTruthy();
+  const al = q(dbOf(r), 'SELECT so_hieu, loai_ban_ghi FROM vu_an WHERE id=?', [Number(e.tu)])[0];
+  expect(al.loai_ban_ghi).toBe('an_le');
+  expect(e.can_cu).toContain(String(al.so_hieu));
+  await page.click('[data-nav="laws"]');
+  // Bộ luật có hơn 300 điều: tìm theo tiêu đề điều để dòng chắc chắn nằm trong danh sách.
+  await page.fill('#lq', String(e.tieu_de || '').length >= 8 ? String(e.tieu_de) : e.so);
+  const row = page.locator(`#ltable tr.click[data-id="${e.id}"]`);
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await row.locator('td').first().click();
+  await page.locator('#panel [data-ptab="lk"]').click();
+  const it = page.locator(`#panel [data-pane="lk"] [data-lk-case="${e.tu}"]`);
+  await expect(it).toBeVisible({ timeout: 15_000 });
+  await expect(it).toHaveAttribute('data-lk-loai', 'an_le_dieu');
+  await expect(it).toContainText('Án lệ về điều này');
+  await shot(page, { path: path.join(SHOTS, '28-an-le-lien-ket.png') });
+  await page.click('#panel-close');
+  expect(r.errors).toEqual([]);
+});
+
+// Câu hỏi đất đai thường ngày: luật của Quốc hội đứng trước nghị định, nghị quyết của Chính phủ khi cùng có trong câu trả lời.
+const DAT_DAI = ['bố mẹ mất không để lại di chúc thì chia đất thế nào', 'hàng xóm xây lấn sang đất nhà tôi', 'chuyển nhượng quyền sử dụng đất cần điều kiện gì',
+  'tranh chấp đất đai giải quyết ở đâu', 'cấp giấy chứng nhận quyền sử dụng đất lần đầu', 'nhà nước thu hồi đất thì được bồi thường thế nào'];
+test('B27 thứ hạng câu hỏi đất đai: văn bản của Chính phủ không đứng trên luật của Quốc hội; 66.11/2026/NQ-CP không đứng đầu', async () => {
+  const { page } = r;
+  for (const cau of DAT_DAI) {
+    await page.click('#btn-new');
+    const box = await ask(page, cau, 'tat_ca');
+    if ((await box.getAttribute('data-mode')) !== 'found') { console.log(`[B27] ${cau} => không tìm thấy`); continue; }
+    const so = await box.locator('[data-card="luat"]').evaluateAll((els) => els.map((e) => String((e as HTMLElement).dataset.soHieu)));
+    console.log(`[B27] ${cau} => ${so.join(' | ')}`);
+    if (isFixture()) continue;
+    // Thứ tự 3 kết quả tìm kiếm đầu (thẻ thứ 4, 5 là điều luật vụ án viện dẫn, xếp sau).
+    const dau = so.slice(0, 3); const qh = dau.findIndex((x) => /\/QH\d+$/.test(x));
+    const cp = dau.findIndex((x) => /-CP$/.test(x));
+    if (qh >= 0 && cp >= 0) expect(cp, `${cau}: ${so.join(' | ')}`).toBeGreaterThan(qh);
+    expect(dau[0], cau).not.toBe('66.11/2026/NQ-CP');
+  }
+  expect(r.errors).toEqual([]);
+});

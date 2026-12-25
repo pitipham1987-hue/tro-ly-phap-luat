@@ -26,6 +26,8 @@ export interface IngestContext {
   log(msg: string): void;
   /** Số hiệu vụ án đã có (để chỉ tải chi tiết bản mới khi chạy tăng dần). */
   knownCase(so_hieu: string, nguon: NguonId): boolean;
+  /** Bản 1.6.0: vụ án đã có nhưng cần lấy lại (án lệ chưa có mục "Quy định của pháp luật liên quan"). */
+  caseNeedsRefresh?(so_hieu: string, nguon: NguonId): boolean;
   /** Danh sách trích dẫn điều luật từ các vụ án trong kho, dùng cho adapter văn bản. */
   citedLaws(): { dieu: string; luat: string; count: number }[];
   limits: { maxCases: number; maxListPages: number; full: boolean };

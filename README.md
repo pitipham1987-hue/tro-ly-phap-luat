@@ -12,6 +12,13 @@
 
 Cài bản mới đè lên bản cũ giữ nguyên dữ liệu và cài đặt. Khi gỡ trong "Apps & features", ứng dụng hỏi có xóa dữ liệu đã thu thập hay không.
 
+## Có gì mới trong bản 1.6.0
+
+- **Phần thừa kế Bộ luật Dân sự:** toàn văn Bộ luật Dân sự 91/2015/QH13 trên vanban.chinhphu.vn gồm 2 tệp PDF ảnh quét (91.signed.pdf: Điều 1–365; 91_.pdf: phần còn lại). Bản trước chỉ nhận dạng tệp đầu nên kho thiếu từ Điều 366, trong đó có phần thừa kế (Điều 609–687). Bộ thu thập nay đọc mọi tệp đính kèm của bộ luật và gộp điều theo số. Bộ luật đã có trong kho mà thiếu điều "Hiệu lực thi hành" hoặc thiếu từ 5% số điều được tự bổ sung ở lần cập nhật sau, chỉ thêm điều còn thiếu, không ghi đè điều đã có. Tách điều từ chữ OCR chịu lỗi tiêu đề ("Điêu 26", thiếu dấu chấm) và bỏ dòng viện dẫn nằm đầu dòng.
+- **Án lệ:** trang án lệ chỉ hiện 10 án lệ mới nhất mỗi danh sách (trang sau do JavaScript tải), nên kho trước chỉ có 50 án lệ. Bộ thu thập đọc thêm 6 danh sách theo lĩnh vực và danh mục trang chi tiết của 90 án lệ đã công bố (số 01 đến 90); mọi trường vẫn đọc từ trang chi tiết và toàn văn PDF trên cổng. Án lệ giữ mục "Quy định của pháp luật liên quan đến án lệ"; án lệ đã có trong kho được lấy lại một lần để có mục này.
+- **Đồ thị pháp lý:** liên kết mới "Án lệ về điều này" (án lệ -> điều luật), căn cứ là mục pháp luật liên quan của án lệ hoặc điều luật nêu trong nội dung án lệ; "Nguồn án lệ" (án lệ -> bản án nguồn, khi kho có đúng bản án cùng số và cùng tòa); "Áp dụng án lệ" nhận cả cách ghi "Án lệ số 06/2016" (không có /AL). Câu trả lời có điều luật gắn với án lệ thì thêm án lệ đó vào phần vụ án.
+- **Thứ hạng:** câu hỏi đời thường (đất đai, thừa kế…) xếp luật của Quốc hội trước nghị định, thông tư, nghị quyết của Chính phủ khi mức khớp gần bằng nhau; điều thủ tục ban hành (tổ chức thực hiện, hiệu lực thi hành, chuyển tiếp…) lùi xuống, trừ khi câu hỏi hỏi về chính các nội dung đó. Câu hỏi nêu rõ "nghị định", "nghị quyết", "thông tư" hoặc số hiệu thì không áp dụng. Chỉ đổi thứ tự, ngưỡng "đủ căn cứ" giữ nguyên.
+
 ## Có gì mới trong bản 1.5.2
 
 - **Đọc thêm tệp luật cũ:** nhiều luật cũ trên vanban.chinhphu.vn chỉ đính kèm tệp Word 97-2003 (.doc) hoặc RTF, gõ bằng phông TCVN3 (.VnTime). Bộ thu thập nay đọc được .doc, .docx, RTF; đổi chữ phông TCVN3 ("§iÒu") sang Unicode; PDF có lớp chữ hỏng thì nhận dạng chữ (OCR). Khi không đưa vào kho, lý do ghi rõ từng tệp đã thử. Các lần loại của bản 1.5.1 (chưa đọc được các tệp này) được thử lại.

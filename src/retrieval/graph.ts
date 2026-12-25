@@ -12,12 +12,29 @@ import { key } from './validity';
 import { resolveLaw } from '../agent/citecheck';
 
 export type LoaiNut = 'vu_an' | 'dieu_luat' | 'van_ban';
-export type LoaiLienKet = 'ap_dung' | 'trich_dan' | 'sua_doi' | 'thay_the' | 'phuc_tham_cua' | 'giam_doc_tham_cua' | 'ap_dung_an_le' | 'lien_quan';
+export type LoaiLienKet = 'ap_dung' | 'trich_dan' | 'sua_doi' | 'thay_the' | 'phuc_tham_cua' | 'giam_doc_tham_cua' | 'ap_dung_an_le' | 'lien_quan' | 'an_le_dieu' | 'nguon_an_le';
 
 export const TEN_LIEN_KET: Record<LoaiLienKet, string> = {
   ap_dung: 'Áp dụng', trich_dan: 'Viện dẫn trong nhận định', sua_doi: 'Sửa đổi, bổ sung', thay_the: 'Thay thế',
   phuc_tham_cua: 'Phúc thẩm của', giam_doc_tham_cua: 'Giám đốc thẩm của', ap_dung_an_le: 'Áp dụng án lệ', lien_quan: 'Văn bản liên quan',
+  an_le_dieu: 'Án lệ về điều này', nguon_an_le: 'Nguồn án lệ',
 };
+
+/** Bản 1.6.0: điều luật trong mục "Quy định của pháp luật liên quan đến án lệ" (lưu trong tóm tắt án lệ). Đọc cả danh sách
+ *  "các điều 117, 123 và 129 của Bộ luật Dân sự năm 2015", "khoản 2 Điều 468 Bộ luật Dân sự". Trả về dạng "Điều N <tên luật>". */
+export function dieuPhapLuatLienQuan(tomTat: string): string[] {
+  const i = String(tomTat || '').indexOf('Quy định của pháp luật liên quan đến án lệ:');
+  if (i < 0) return [];
+  const line = tomTat.slice(i).split('\n')[0].replace(/^Quy định của pháp luật liên quan đến án lệ:\s*/u, '');
+  const out = new Set<string>();
+  const re = /(?:các\s+)?(?:Điều|điều)\s+((?:\d+[a-zđ]?)(?:\s*(?:,|và|;)\s*(?:Điều|điều)?\s*\d+[a-zđ]?)*)\s+(?:của\s+)?((?:Bộ luật|Luật|Pháp lệnh)\s+[^.;,()\n]{2,80}?)(?=[.;,()\n]|$|\s+(?:và|về|quy định)\s)/gu;
+  for (const m of line.matchAll(re)) {
+    let name = m[2].replace(/\s+/g, ' ').trim();
+    const y = name.match(/^.*?\snăm\s\d{4}/u); if (y) name = y[0];
+    for (const n of m[1].match(/\d+[a-zđ]?/gu) || []) out.add(`Điều ${n} ${name}`);
+  }
+  return [...out];
+}
 
 export interface Canh {
   tu_loai: LoaiNut; tu: string; den_loai: LoaiNut; den: string; loai: LoaiLienKet; can_cu: string;
@@ -32,7 +49,8 @@ export interface GraphCase {
 
 const SO_AN = /(\d{1,5})\s*\/\s*(\d{4})\s*\/\s*([A-ZĐ]{1,6}(?:\s*-\s*[A-ZĐ]{1,4})?)/u;
 const RE_AN_SO_THAM = new RegExp(String.raw`(Bản án|Quyết định)(?:\s+(?:dân sự|hình sự|hành chính|lao động|kinh doanh,? thương mại|hôn nhân và gia đình))?(?:\s+(sơ thẩm|phúc thẩm))?\s+số\s*:?\s*` + SO_AN.source + String.raw`([^.;\n]{0,160})`, 'giu');
-const RE_AN_LE = /án lệ\s+(?:số\s*)?(\d{1,3})\s*\/\s*(\d{4})\s*\/\s*AL/giu;
+// Bản 1.6.0: chấp nhận cả "Án lệ số 06/2016" (không ghi /AL); vẫn phải có số và năm, chỉ nối khi kho có án lệ đó.
+const RE_AN_LE = /án lệ\s+(?:số\s*)?(\d{1,3})\s*\/\s*(\d{4})(?:\s*\/\s*AL)?(?![\d/])/giu;
 
 const soAnChuan = (n: string, y: string, k: string) => `${Number(n)}/${y}/${k.replace(/\s+/g, '').toUpperCase()}`;
 const toaChuan = (s: string) => normalize(s || '').replace(/toà/g, 'tòa').replace(/tòa án nhân dân|tand/g, 'tand').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
@@ -53,6 +71,20 @@ export function buildEdges(db: Db | null, laws: GraphLaw[], cases: GraphCase[], 
   // 1) Vụ án -> điều luật
   for (const c of cases) {
     const cites: string[] = (() => { try { return JSON.parse(c.dieu_luat_trich || '[]'); } catch { return []; } })();
+    // Bản 1.6.0, án lệ -> điều luật: mục "Quy định của pháp luật liên quan đến án lệ" là căn cứ chính (ghi bởi Tòa án nhân dân tối cao).
+    const laAnLe = c.loai_ban_ghi === 'an_le';
+    const plLq = laAnLe ? dieuPhapLuatLienQuan(c.tom_tat || '') : [];
+    if (laAnLe) {
+      const daNoi = new Set<number>();
+      for (const cite of plLq) {
+        const m = cite.match(/^(Điều \S+)\s+(.*)$/u); if (!m) continue;
+        const so = giaiLuat(m[2]); if (so.length !== 1) continue;
+        const id = dieuId.get(`${key(so[0])}|${m[1]}`); if (!id || daNoi.has(id)) continue;
+        daNoi.add(id);
+        push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'dieu_luat', den: String(id), loai: 'an_le_dieu',
+          can_cu: `${c.so_hieu} ghi "${cite}" trong mục "Quy định của pháp luật liên quan đến án lệ"`, nguon_du_lieu: 'suy_luan' });
+      }
+    }
     if (!cites.length) continue;
     const trongNhanDinh = new Set(findLawCitations(stripOcrTag(c.nhan_dinh || '')).map(normalize));
     const trongKetQua = new Set(findLawCitations([stripOcrTag(c.ket_qua || ''), c.tom_tat || '', stripOcrTag(c.noi_dung_an_le || '')].join('\n')).map(normalize));
@@ -69,8 +101,15 @@ export function buildEdges(db: Db | null, laws: GraphLaw[], cases: GraphCase[], 
       const cur = theoDieu.get(id);
       if (!cur || (cur.loai === 'trich_dan' && loai === 'ap_dung')) theoDieu.set(id, { loai, cite });
     }
-    for (const [id, x] of theoDieu) push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'dieu_luat', den: String(id), loai: x.loai,
-      can_cu: x.loai === 'trich_dan' ? `"${x.cite}" nêu trong phần nhận định của ${c.so_hieu}` : `"${x.cite}" nêu trong phần quyết định hoặc pháp luật liên quan của ${c.so_hieu}`, nguon_du_lieu: 'suy_luan' });
+    for (const [id, x] of theoDieu) {
+      // Án lệ: điều nêu trong nội dung án lệ cũng là "án lệ về điều này" (đã có liên kết từ mục pháp luật liên quan thì bỏ qua).
+      if (laAnLe && x.loai === 'ap_dung') {
+        push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'dieu_luat', den: String(id), loai: 'an_le_dieu', can_cu: `"${x.cite}" nêu trong nội dung án lệ ${c.so_hieu}`, nguon_du_lieu: 'suy_luan' });
+        continue;
+      }
+      push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'dieu_luat', den: String(id), loai: x.loai,
+        can_cu: x.loai === 'trich_dan' ? `"${x.cite}" nêu trong phần nhận định của ${c.so_hieu}` : `"${x.cite}" nêu trong phần quyết định hoặc pháp luật liên quan của ${c.so_hieu}`, nguon_du_lieu: 'suy_luan' });
+    }
   }
   // 2) Văn bản -> văn bản (sửa đổi, thay thế), lấy từ thẻ hiệu lực
   for (const l of hieuLuc) push({ tu_loai: 'van_ban', tu: key(l.moi), den_loai: 'van_ban', den: key(l.cu), loai: l.loai, can_cu: l.can_cu, nguon_du_lieu: 'suy_luan' });
@@ -99,6 +138,17 @@ export function buildEdges(db: Db | null, laws: GraphLaw[], cases: GraphCase[], 
         if (cands.length !== 1) continue;
         push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'vu_an', den: String(cands[0].id), loai: laGdt ? 'giam_doc_tham_cua' : 'phuc_tham_cua',
           can_cu: `${c.so_hieu} nêu: "${(m[0] || '').replace(/\s+/g, ' ').trim().slice(0, 200)}"`, nguon_du_lieu: 'suy_luan' });
+      }
+    }
+    // Bản 1.6.0: án lệ -> bản án nguồn của án lệ ("Nguồn án lệ: Quyết định giám đốc thẩm số 231/2020/DS-GĐT ... của Tòa án ...")
+    // khi kho có đúng một bản án cùng số và cùng tên tòa.
+    if (c.loai_ban_ghi === 'an_le') {
+      const ng = (c.tom_tat || '').match(/Nguồn án lệ:\s*([^\n]+)/u)?.[1] || '';
+      const m = ng.match(new RegExp(String.raw`(?:Bản án|Quyết định)[^\n]{0,40}?số\s*:?\s*` + SO_AN.source + String.raw`([^\n]{0,200})`, 'u'));
+      if (m) {
+        const k = soAnChuan(m[1], m[2], m[3]); const tail = toaChuan(m[4] || '');
+        const cands = (theoSo.get(k) || []).filter((x) => x.id !== c.id && x.loai_ban_ghi !== 'an_le' && x.toa_an && tail.includes(toaChuan(x.toa_an)));
+        if (cands.length === 1) push({ tu_loai: 'vu_an', tu: String(c.id), den_loai: 'vu_an', den: String(cands[0].id), loai: 'nguon_an_le', can_cu: `${c.so_hieu}: "Nguồn án lệ: ${ng.slice(0, 200)}"`, nguon_du_lieu: 'suy_luan' });
       }
     }
     for (const m of text.matchAll(RE_AN_LE)) {
@@ -171,7 +221,8 @@ export class LegalGraph {
       const c = this.caseInfo(Number(e.tu)); if (!c) continue;
       vu_an.push({ ...c, loai: e.loai, ten_loai: TEN_LIEN_KET[e.loai], can_cu: e.can_cu });
     }
-    vu_an.sort((a, b) => (a.loai === 'ap_dung' ? 0 : 1) - (b.loai === 'ap_dung' ? 0 : 1) || (b.nam || 0) - (a.nam || 0));
+    const thu = (l: LoaiLienKet) => (l === 'an_le_dieu' ? 0 : l === 'ap_dung' ? 1 : 2);
+    vu_an.sort((a, b) => thu(a.loai) - thu(b.loai) || (b.nam || 0) - (a.nam || 0));
     const van_ban: VanBanLienKetDT[] = [];
     const so_k = key(so);
     const n = dieu.replace(/^Điều\s+/u, '');
@@ -204,10 +255,10 @@ export class LegalGraph {
     }
     for (const e of this.vao.get(`vu_an:${caseId}`) || []) if (e.tu_loai === 'vu_an') {
       const c = this.caseInfo(Number(e.tu));
-      const ten = e.loai === 'phuc_tham_cua' ? 'Được xét xử phúc thẩm bởi' : e.loai === 'giam_doc_tham_cua' ? 'Được giám đốc thẩm bởi' : e.loai === 'ap_dung_an_le' ? 'Được áp dụng trong' : TEN_LIEN_KET[e.loai];
+      const ten = e.loai === 'phuc_tham_cua' ? 'Được xét xử phúc thẩm bởi' : e.loai === 'giam_doc_tham_cua' ? 'Được giám đốc thẩm bởi' : e.loai === 'ap_dung_an_le' ? 'Được áp dụng trong' : e.loai === 'nguon_an_le' ? 'Là nguồn của án lệ' : TEN_LIEN_KET[e.loai];
       if (c) vu_an.push({ ...c, loai: e.loai, ten_loai: ten, can_cu: e.can_cu, huong: 'den' });
     }
-    dieu_luat.sort((a, b) => (a.loai === 'ap_dung' ? 0 : 1) - (b.loai === 'ap_dung' ? 0 : 1));
+    dieu_luat.sort((a, b) => (a.loai === 'trich_dan' ? 1 : 0) - (b.loai === 'trich_dan' ? 1 : 0));
     return { dieu_luat, vu_an };
   }
 

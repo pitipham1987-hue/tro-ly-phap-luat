@@ -18,6 +18,36 @@ export const MIN_COVERAGE = 0.5; // ít nhất một nửa từ khóa câu hỏi
 // câu hỏi ngoài dữ liệu có kết quả tốt nhất 0,16–0,47; câu hỏi có trong dữ liệu có kết quả tốt nhất 0,57–1,00.
 export const MIN_TOP_WEIGHTED = 0.5; // kết quả tốt nhất phải đạt mức này, nếu không thì trả lời "không tìm thấy"
 export const MIN_HIT_WEIGHTED = 0.3; // từng thẻ phụ phải đạt mức này
+/** Bản 1.6.0: mức trừ độ tương đồng theo nghĩa khi xếp thứ tự, cho mỗi đơn vị (1 - hệ số loại văn bản). Độ tương đồng các điều
+ *  gần nhau thường chỉ cách 0,005–0,01 (đo trên seed thật), nên nghị quyết của Chính phủ (hệ số 0,65) lùi khoảng 0,014. */
+export const SEM_HANG = 0.04;
+/** Bản 1.6.0: kết quả từ khóa có độ phủ có trọng số từ mức này (so với kết quả khớp nhất) thì xếp theo loại văn bản trước. */
+export const GAN_BANG = 0.8;
+
+/** Bản 1.6.0, thứ hạng theo loại văn bản: câu hỏi đời thường cần luật gốc (Bộ luật, Luật của Quốc hội) đứng trước văn bản
+ *  hướng dẫn (nghị định, thông tư) và văn bản xử lý riêng, có thời hạn (nghị quyết của Chính phủ). Chỉ đổi THỨ TỰ, không đổi
+ *  ngưỡng "đủ căn cứ". Câu hỏi nêu rõ loại văn bản hoặc số hiệu thì không áp dụng. */
+export function hangVanBan(soHieu: string, ten: string): number {
+  const s = normSoHieu(soHieu || '').toUpperCase(); const t = normalize(ten || '').trim();
+  if (/\/QH\d+$/.test(s)) return /^nghị quyết/.test(t) ? 0.9 : 1;
+  if (/UBTVQH/.test(s)) return 0.85;
+  if (/NĐ-CP$/.test(s)) return 0.8;
+  if (/NQ-CP$/.test(s)) return 0.65;
+  if (/^.*\/TT(LT)?-/.test(s)) return 0.7;
+  return 0.75;
+}
+/** Điều mang tính thủ tục ban hành (tổ chức thực hiện, hiệu lực, chuyển tiếp, phạm vi...): ít khi là câu trả lời cho câu hỏi đời thường. */
+export const DIEU_THU_TUC = /^(tổ chức thực hiện|trách nhiệm thi hành|trách nhiệm tổ chức thực hiện|hiệu lực thi hành|điều khoản thi hành|hiệu lực|phạm vi điều chỉnh|đối tượng áp dụng|phạm vi điều chỉnh và đối tượng áp dụng|giải thích từ ngữ|[^.]*chuyển tiếp[^.]*)$/u;
+export function hoiLoaiVanBan(q: string): boolean {
+  const n = normalize(q || '');
+  return /nghị định|nghị quyết|thông tư|quyết định|\d{1,4}\/\d{4}\/[a-zđ]/u.test(n);
+}
+export function heSoThuHang(r: { so_hieu_van_ban: string; ten_van_ban?: string; tieu_de?: string }, q: string): number {
+  const n = normalize(q || '');
+  let h = hoiLoaiVanBan(q) ? 1 : hangVanBan(r.so_hieu_van_ban, r.ten_van_ban || '');
+  if (DIEU_THU_TUC.test(normalize(r.tieu_de || '').trim()) && !/hiệu lực|thi hành|chuyển tiếp|phạm vi|đối tượng|giải thích/.test(n)) h *= 0.6;
+  return h;
+}
 
 export class Retrievers {
   laws = new Bm25<LawRow>();
@@ -92,10 +122,14 @@ export class Retrievers {
   /** Tìm điều luật; scope lọc theo lĩnh vực (Dân sự, Hình sự không lọc điều luật), soHieu giới hạn trong các văn bản cho trước. */
   searchLaws(q: string, limit = 4, scope: PhamVi = 'tat_ca', soHieu?: string[]) {
     const f = this.lawFilter(scope, soHieu);
-    const hits = this.multi(this.laws, q, f, limit);
+    const hits = this.multi(this.laws, q, f, limit * 3);
     // Giới hạn trong văn bản cho trước có phiên bản cũ (tra theo thời điểm): tìm thêm trong chỉ mục văn bản cũ.
-    if (soHieu?.some((x) => this.isOld(x)) && this.lawsOld.size) hits.push(...this.multi(this.lawsOld, q, f, limit));
-    return hits.sort((a, b) => b.score - a.score).slice(0, limit);
+    if (soHieu?.some((x) => this.isOld(x)) && this.lawsOld.size) hits.push(...this.multi(this.lawsOld, q, f, limit * 3));
+    // Bản 1.6.0: luật gốc trước văn bản hướng dẫn. Các kết quả khớp từ khóa gần bằng kết quả khớp nhất (độ phủ có trọng số
+    // từ 80% trở lên) được xếp theo loại văn bản trước, rồi theo điểm; kết quả khớp kém hơn đứng sau, theo điểm nhân hệ số.
+    const best = Math.max(0, ...hits.map((h) => h.coverageW || 0));
+    for (const h of hits) { h.he_so = heSoThuHang(h.item, q); h.rank = h.score * h.he_so; h.tang = (h.coverageW || 0) >= best * GAN_BANG ? Math.round(h.he_so * 10) / 10 : 0; }
+    return hits.sort((a, b) => b.tang - a.tang || b.rank - a.rank).slice(0, limit);
   }
   /** Chỉ mục từ khóa chứa điều luật này (hiện hành hoặc phiên bản cũ). */
   lawIndexOf(id: number): Bm25<LawRow> { const r = this.lawByIdMap.get(id); return r && this.isOld(r.so_hieu_van_ban) ? this.lawsOld : this.laws; }
@@ -132,11 +166,12 @@ export class Retrievers {
   get hasVectors() { return this.lawVec.size > 0; }
 
   /** Tìm theo nghĩa: độ tương đồng cosin giữa vector câu hỏi và vector bản ghi. */
-  semanticLaws(qv: Float32Array, limit = 5, scope: PhamVi = 'tat_ca', soHieu?: string[]) {
-    const out: { item: LawRow; sim: number }[] = [];
+  /** q (bản 1.6.0): câu hỏi gốc, để xếp thứ tự theo loại văn bản; ngưỡng vẫn dùng độ tương đồng gốc (sim). */
+  semanticLaws(qv: Float32Array, limit = 5, scope: PhamVi = 'tat_ca', soHieu?: string[], q?: string) {
+    const out: { item: LawRow; sim: number; rank: number }[] = [];
     const f = this.lawFilter(scope, soHieu);
-    for (const [id, v] of this.lawVec) { const it = this.lawByIdMap.get(id); if (it && (!f || f(it))) out.push({ item: it, sim: dot(qv, v) }); }
-    return out.sort((a, b) => b.sim - a.sim).slice(0, limit);
+    for (const [id, v] of this.lawVec) { const it = this.lawByIdMap.get(id); if (it && (!f || f(it))) { const sim = dot(qv, v); out.push({ item: it, sim, rank: q === undefined ? sim : sim - (1 - heSoThuHang(it, q)) * SEM_HANG } ); } }
+    return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
   }
   semanticCases(qv: Float32Array, scope: PhamVi, limit = 3) {
     const out: { item: CaseRow; sim: number }[] = [];
