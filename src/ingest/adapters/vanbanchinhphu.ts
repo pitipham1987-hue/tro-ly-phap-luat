@@ -72,6 +72,74 @@ export function attachmentUrls(html: string, url: string): string[] {
   return out.sort((a, b) => Number(!/\.pdf$/i.test(a)) - Number(!/\.pdf$/i.test(b)));
 }
 
+
+/** Bản 1.6.0: tách điều từ chữ nhận dạng (OCR) chịu lỗi tiêu đề: "Điêu 26", "Ðiều 51", thiếu dấu chấm sau số.
+ *  Chỉ nhận chuỗi tiêu đề tăng dần dài nhất, mỗi bước tăng 1–8, để loại dòng viện dẫn "Điều 5 của Bộ luật này" nằm đầu dòng. */
+export function splitArticlesOcr(text: string): { dieu: string; so: number; tieu_de: string; noi_dung: string }[] {
+  const re = /(?:^|\n)[ \t]*(?:Điều|Điêu|Điểu|Điễu|Điếu|Ðiều|Diều|Diêu|Dieu|ĐIỀU)[ \t]+(\d{1,4})([a-zđ]?)[ \t]*[.:,]?[ \t]*([^\n]*)/gu;
+  const hits = [...String(text || '').matchAll(re)].map((m) => ({ n: Number(m[1]), suf: m[2] || '', idx: m.index!, len: m[0].length, title: m[3] }))
+    .filter((h) => h.n > 0 && !h.suf);
+  // Chuỗi tăng dần dài nhất với bước 1..8.
+  const best = hits.map(() => 1); const prev = hits.map(() => -1);
+  for (let i = 0; i < hits.length; i++) for (let j = Math.max(0, i - 60); j < i; j++) {
+    const d = hits[i].n - hits[j].n;
+    if (d >= 1 && d <= 8 && best[j] + 1 > best[i]) { best[i] = best[j] + 1; prev[i] = j; }
+  }
+  let end = -1; for (let i = 0; i < hits.length; i++) if (end < 0 || best[i] > best[end]) end = i;
+  const chain: typeof hits = [];
+  for (let i = end; i >= 0; i = prev[i]) chain.unshift(hits[i]);
+  return chain.map((h, k) => {
+    const stop = k + 1 < chain.length ? chain[k + 1].idx : text.length;
+    const body = text.slice(h.idx + h.len, stop).replace(/\n(?:Chương|CHƯƠNG|Mục|MỤC|Phần|PHẦN)\s+[^\n]*\n[^\n]*$/u, '').trim();
+    return { dieu: `Điều ${h.n}`, so: h.n, tieu_de: h.title.trim().replace(/^[.:,\s]+/, ''), noi_dung: body.slice(0, 6000) };
+  });
+}
+
+/** Bản 1.6.0: đọc MỌI tệp đính kèm của một bộ luật (toàn văn có khi chia nhiều tệp, mỗi tệp một phần) và gộp điều theo số.
+ *  Tệp ảnh quét được nhận dạng chữ (OCR). Điều đã có ở tệp trước thì giữ bản của tệp trước. */
+export async function docToanVanBoLuat(ctx: IngestContext, urls: string[], label: string) {
+  const theoSo = new Map<number, { dieu: string; tieu_de: string; noi_dung: string; ocr: boolean }>();
+  const thu: string[] = []; let ocrAny = false;
+  for (const a of urls.slice(0, 6)) {
+    const ten = a.split('/').pop() || a;
+    const f = await ctx.tryGet(a);
+    if (f && !f.bytes && /^\{\\rtf/.test(f.text || '')) f.bytes = new Uint8Array(Buffer.from(f.text, 'utf8'));
+    if (!f?.bytes) { thu.push(`${ten}: không tải được`); continue; }
+    let text = ''; let ocr = false;
+    try {
+      if (isDoc97(f.bytes)) text = fixLegacyVn(doc97ToText(f.bytes)).text;
+      else if (/^%PDF-/.test(Buffer.from(f.bytes.subarray(0, 5)).toString('latin1'))) ({ text, ocr } = await pdfTextOrOcr(ctx, f.bytes, `${label} (${ten})`));
+      else if (isRtf(f.bytes)) text = fixLegacyVn(rtfToText(f.bytes)).text;
+      else if (f.bytes[0] === 0x50 && f.bytes[1] === 0x4b) text = fixLegacyVn(docxToText(f.bytes)).text;
+      else { thu.push(`${ten}: không phải PDF, Word hoặc RTF`); continue; }
+    } catch (e: any) { thu.push(`${ten}: lỗi đọc (${e?.message || e})`); continue; }
+    const arts = splitArticlesOcr(text);
+    let moi = 0;
+    for (const x of arts) if (!theoSo.has(x.so)) { theoSo.set(x.so, { dieu: x.dieu, tieu_de: x.tieu_de, noi_dung: x.noi_dung, ocr }); moi++; }
+    if (ocr) ocrAny = true;
+    thu.push(`${ten}: ${ocr ? 'OCR' : 'lớp chữ'}, ${arts.length} điều${arts.length ? ` (Điều ${arts[0].so}–${arts[arts.length - 1].so})` : ''}, ${moi} điều mới`);
+  }
+  const arts = [...theoSo.entries()].sort((a, b) => a[0] - b[0]).map(([so, x]) => ({ so, ...x }));
+  return { arts, ocr: ocrAny, thu };
+}
+
+/** Bản 1.6.0: bổ sung điều còn thiếu của bộ luật đã có trong kho (đọc lại toàn bộ tệp đính kèm trên cổng).
+ *  Chỉ thêm điều chưa có, không ghi đè điều đã có. */
+export async function fillIncompleteCodes(ctx: IngestContext) {
+  const ds = ctx.incompleteCodes?.() || [];
+  ctx.log(`vbcp: bộ luật chưa đủ điều: ${ds.map((d) => `${d.so_hieu} (${d.ly_do})`).join('; ') || 'không có'}`);
+  for (const d of ds) {
+    const page = await ctx.tryGet(d.nguon_url); if (!page) continue;
+    const urls = attachmentUrls(page.text, d.nguon_url);
+    const { arts, thu } = await docToanVanBoLuat(ctx, urls, d.so_hieu);
+    const co = new Set(d.co);
+    const them = arts.filter((a) => !co.has(a.so));
+    for (const a of them) ctx.emitDieu({ so_hieu_van_ban: d.so_hieu, dieu: a.dieu, khoan: '', tieu_de: a.tieu_de, noi_dung: a.ocr ? withOcrTag(a.noi_dung) : a.noi_dung, nguon: 'vanbanchinhphu', nguon_url: d.nguon_url });
+    ctx.log(`vbcp: ${d.so_hieu} bổ sung ${them.length} điều (${thu.join('; ')})`);
+    if (!them.length) ctx.reject(d.nguon_url, `Bổ sung điều ${d.so_hieu}: không tách thêm được điều nào (${thu.join('; ') || 'không có tệp đính kèm'})`);
+  }
+}
+
 /** Văn bản được trích dẫn nhưng chưa tìm được ở vbpl.vn: tìm trên cổng, lấy toàn văn PDF và các điều được trích. */
 async function fillMissingLaws(ctx: IngestContext) {
   const byLaw = new Map<string, { luat: string; dieu: Set<string> }>();
@@ -115,6 +183,12 @@ async function fillMissingLaws(ctx: IngestContext) {
           noi_dung_trich: text ? (ocr ? withOcrTag(text.slice(0, 2000)) : text.slice(0, 2000)) : r.trich_yeu, truong_thieu: ['Tình trạng hiệu lực', 'Ngày hiệu lực', ...(text ? [] : ['Toàn văn (không bóc được chữ từ tệp đính kèm)'])],
         });
         d = { so_hieu: r.so_hieu, arts: text ? splitArticles(text) : [], url: r.url, ocr, full: isBoLuat(r.trich_yeu) };
+        // Bản 1.6.0: bộ luật có thể chia nhiều tệp đính kèm: đọc và gộp mọi tệp (trước đây chỉ đọc tệp đầu).
+        if (d.full) {
+          const g = await docToanVanBoLuat(ctx, attachmentUrls(page.text, r.url), r.so_hieu);
+          if (g.arts.length > d.arts.length) { d.arts = g.arts.map((a) => ({ dieu: a.dieu, tieu_de: a.tieu_de, noi_dung: a.noi_dung })); d.ocr = g.ocr; }
+          ctx.log(`vbcp: ${r.so_hieu} các tệp đính kèm: ${g.thu.join('; ')}`);
+        }
         // Bộ luật: lấy trọn mọi điều tách được.
         if (d.full) {
           ctx.log(`vbcp: ${d.so_hieu} lấy trọn ${d.arts.length} điều`);
@@ -235,6 +309,7 @@ export const vanbanchinhphuAdapter: Adapter = {
       }
     }
     await fillMissingLaws(ctx);
+    await fillIncompleteCodes(ctx);
     await fillOldVersions(ctx);
   },
 };

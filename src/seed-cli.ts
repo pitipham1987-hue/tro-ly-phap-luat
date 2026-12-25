@@ -250,7 +250,7 @@ async function diagNguon() {
         const moi = ids.filter((x) => !all.has(x)); moi.forEach((x) => all.add(x));
         const nav = [...new Set([...r.text.matchAll(/(?:selectedPage|page|trang)[^"'<>]{0,80}/gi)].map((m) => m[0]))].slice(0, 12);
         console.log('ANLE', JSON.stringify({ u, so_lien_ket: ids.length, moi: moi.length, tong: all.size, nav: p === 0 ? nav : undefined, js: p === 0 ? [...new Set([...r.text.matchAll(/on[a-z]+="[^"]*(?:age|trang)[^"]*"/gi)].map((m) => m[0]))].slice(0, 6) : undefined }));
-        if (!moi.length || !tmpl.includes('{p}')) break;
+        if ((p > 0 && !moi.length) || !tmpl.includes("{p}")) break;
       }
     }
   }

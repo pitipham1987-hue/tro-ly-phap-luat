@@ -3,7 +3,7 @@
 import type { Db } from '../main/db';
 import type { NguonId, RunStat } from '../shared/types';
 import { BlockedError, OfflineError, PoliteFetcher } from './http';
-import type { Adapter, IngestContext, OldTarget } from './types';
+import type { Adapter, IncompleteCode, IngestContext, OldTarget } from './types';
 import { key as vkey, lienKetTuNoiDung } from '../retrieval/validity';
 import { anleAdapter } from './adapters/anle';
 import { congbobananAdapter } from './adapters/congbobanan';
@@ -86,6 +86,7 @@ export async function runIngest(db: Db, opts: RunOptions): Promise<RunSummary> {
       mapLaw: (t, s) => db.mapLaw(t, s),
       markOld: (s, g) => db.markOld(s, g),
       oldTargets: () => oldTargets(db),
+      incompleteCodes: () => incompleteCodes(db),
       mappedLaw: (t) => db.mappedLaw(t),
       ocr: opts.ocr ? async (b, label) => { try { return await opts.ocr!(b, label); } catch (e: any) { log(`OCR thất bại ${label || ''}: ${e?.message || e}`); return ''; } } : undefined,
       tryPost: async (u, form) => {
@@ -148,4 +149,25 @@ export function oldTargets(db: Db, max = 8): OldTarget[] {
     out.push({ so_hieu: l.cu, thay_bang: l.moi, ten_moi: String(ten.get(vkey(l.moi)) || ''), can_cu: l.can_cu });
   }
   return out.sort((a, b) => (dem.get(vkey(b.thay_bang)) || 0) - (dem.get(vkey(a.thay_bang)) || 0)).slice(0, max);
+}
+
+/** Bản 1.6.0: bộ luật trong kho lấy từ vanban.chinhphu.vn mà chưa đủ điều. Dấu hiệu dựa vào chính dữ liệu đã có:
+ *  - không có điều "Hiệu lực thi hành" / "Điều khoản thi hành" (điều cuối của mọi bộ luật), hoặc
+ *  - thiếu từ 5% số điều trong dãy 1..số điều lớn nhất.
+ *  Ví dụ Bộ luật Dân sự 91/2015/QH13: toàn văn trên cổng gồm 2 tệp ảnh quét, bản trước chỉ đọc tệp đầu (Điều 1–365). */
+export function incompleteCodes(db: Db): IncompleteCode[] {
+  const out: IncompleteCode[] = [];
+  const vb = db.all("SELECT so_hieu, ten, nguon_url FROM van_ban WHERE nguon='vanbanchinhphu' AND lower(ten) LIKE 'bộ luật%'") as any[];
+  for (const v of vb) {
+    const rows = db.all("SELECT dieu, tieu_de FROM dieu_luat WHERE lower(so_hieu_van_ban)=lower(?) AND nguon='vanbanchinhphu'", [v.so_hieu]) as any[];
+    if (rows.length < 50) continue; // chưa lấy trọn (luồng khác lo), không phải bộ luật bị cắt
+    const co = [...new Set(rows.map((r) => Number(String(r.dieu).replace(/^Điều\s+/u, '').match(/^\d+/)?.[0] || NaN)).filter((n) => n > 0))].sort((a, b) => a - b);
+    const max = co[co.length - 1] || 0;
+    const coHieuLuc = rows.some((r) => /hiệu lực thi hành|điều khoản thi hành/iu.test(String(r.tieu_de || '')));
+    const thieu = max - co.length;
+    if (coHieuLuc && thieu < max * 0.05) continue;
+    out.push({ so_hieu: v.so_hieu, ten: v.ten, nguon_url: v.nguon_url, co,
+      ly_do: [coHieuLuc ? '' : `chưa có điều "Hiệu lực thi hành" (điều lớn nhất trong kho: Điều ${max})`, thieu >= max * 0.05 ? `thiếu ${thieu}/${max} điều` : ''].filter(Boolean).join(', ') });
+  }
+  return out;
 }

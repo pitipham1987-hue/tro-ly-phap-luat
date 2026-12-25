@@ -21,6 +21,8 @@ export interface IngestContext {
   markOld?(soHieu: string, ghiChu: string): void;
   /** Văn bản cũ cần lấy để tra luật theo thời điểm: văn bản mà luật/bộ luật trong kho ghi rõ "hết hiệu lực" (bản 1.5.0). */
   oldTargets?(): OldTarget[];
+  /** Bản 1.6.0: bộ luật lấy từ vanban.chinhphu.vn mà kho chưa đủ điều (thiếu điều "hiệu lực thi hành" hoặc thiếu nhiều điều). */
+  incompleteCodes?(): IncompleteCode[];
   log(msg: string): void;
   /** Số hiệu vụ án đã có (để chỉ tải chi tiết bản mới khi chạy tăng dần). */
   knownCase(so_hieu: string, nguon: NguonId): boolean;
@@ -30,6 +32,8 @@ export interface IngestContext {
   /** Chế độ thăm dò: lưu HTML thô để kiểm tra bộ bóc tách. */
   saveRaw?(name: string, body: string): void;
 }
+
+export interface IncompleteCode { so_hieu: string; ten: string; nguon_url: string; co: number[]; ly_do: string }
 
 export interface OldTarget { so_hieu: string; thay_bang: string; ten_moi: string; can_cu: string }
 
