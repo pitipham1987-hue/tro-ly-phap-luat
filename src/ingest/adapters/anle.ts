@@ -89,7 +89,7 @@ export function parseAnLe(html: string, url: string, fullText = '') {
     ngay,
     ket_qua: ketQuaFrom(sec.quyet_dinh || ''),
     // Bản 1.6.0: giữ mục "Quy định của pháp luật liên quan" trong tóm tắt (căn cứ liên kết án lệ - điều luật trong đồ thị).
-    tom_tat: [khaiQuat, thuocTinh, fullText ? `${PL_LIEN_QUAN} ${phapLuat.replace(/\s+/g, ' ').trim() || PL_KHONG_CO}` : ''].filter(Boolean).join('\n'),
+    tom_tat: [khaiQuat, thuocTinh, `${PL_LIEN_QUAN} ${fullText ? phapLuat.replace(/\s+/g, ' ').trim() || PL_KHONG_CO : '(không đọc được toàn văn PDF)'}`].filter(Boolean).join('\n'),
     noi_dung_an_le: noiDung,
     nhan_dinh: sec.nhan_dinh || '',
     phap_luat_lien_quan: phapLuat,
